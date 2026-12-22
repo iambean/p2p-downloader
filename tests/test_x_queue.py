@@ -82,7 +82,10 @@ class XQueueTests(unittest.TestCase):
                         'name': 'YouTube'}
             x_entry = {'id': '12345678901234567890', 'source': 'https://x.com/u/status/123',
                        'media_url': 'https://video.twimg.com/media.mp4', 'title': 'X'}
-            with patch.object(youtube_queue, '_schedule_locked', return_value={}):
+            with (
+                patch.object(youtube_queue.youtube_download, 'find_executable', return_value='/tmp/yt-dlp'),
+                patch.object(youtube_queue, '_schedule_locked', return_value={}),
+            ):
                 youtube_queue.add_confirmed(state, [yt_entry], str(output))
                 youtube_queue.add_confirmed(state, [x_entry], str(output), platform='x')
             youtube_queue._write_hold(state, {'active': True, 'code': youtube_queue.BOT_CODE})

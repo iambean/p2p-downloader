@@ -40,6 +40,11 @@ jobs:
           test "$(uname -m)" = arm64
           swift --version
           python3 --version
+      - name: Install media fixture tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then brew install ffmpeg; fi
+          ffmpeg -version
+          ffprobe -version
       - name: Python unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Swift unit and bridge tests

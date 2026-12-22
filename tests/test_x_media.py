@@ -124,7 +124,11 @@ class XMediaTests(unittest.TestCase):
                 return SimpleNamespace(returncode=1, stdout="", stderr="temporary extractor error")
             return SimpleNamespace(returncode=0, stdout=json.dumps(official), stderr="")
 
-        with patch.object(x_media.subprocess, "run", side_effect=run):
+        with (
+            patch("youtube_download.find_executable", return_value="/tmp/yt-dlp"),
+            patch.object(x_media.subprocess, "run", side_effect=run),
+            patch.object(x_media, "_fetch_json", side_effect=AssertionError("unexpected network fallback")),
+        ):
             result = x_media.preview("https://x.com/alice/status/123")
         self.assertEqual(result["entries"][0]["id"], "456")
         self.assertEqual(len(calls), 2)
@@ -139,8 +143,11 @@ class XMediaTests(unittest.TestCase):
             calls.append(command)
             return SimpleNamespace(returncode=1, stdout="", stderr="This post is protected")
 
-        with patch.object(x_media.subprocess, "run", side_effect=run), self.assertRaisesRegex(
-            x_media.XMediaError, "不存在、已删除或不可公开"
+        with (
+            patch("youtube_download.find_executable", return_value="/tmp/yt-dlp"),
+            patch.object(x_media.subprocess, "run", side_effect=run),
+            patch.object(x_media, "_fetch_json", side_effect=AssertionError("unexpected network fallback")),
+            self.assertRaisesRegex(x_media.XMediaError, "不存在、已删除或不可公开"),
         ):
             x_media.preview("https://x.com/alice/status/123")
         self.assertEqual(len(calls), 1)

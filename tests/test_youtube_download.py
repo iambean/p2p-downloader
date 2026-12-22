@@ -102,6 +102,7 @@ class YouTubeTests(unittest.TestCase):
 
         with patch.object(youtube, "find_executable", return_value="/tmp/yt-dlp"), \
                 patch.object(youtube, "_find_js_runtime", return_value=None), \
+                patch.object(youtube, "_find_ffprobe", return_value="/tmp/ffprobe"), \
                 self.assertRaises(youtube.YouTubeError) as raised:
             youtube.check_session_media(WATCH, browser_args=args, runner=runner)
         self.assertEqual(captured["pass_fds"], (17,))
