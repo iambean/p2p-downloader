@@ -29,6 +29,21 @@ Released versions and tags are immutable. For a regression, fix or revert the co
 increase both the version and build number with `bump_version.py`, and release the
 new build. Do not replace an already-installed version's archive.
 
+## Frame and native playback on hosted runners
+
+Local release builds use the Frame checkout and native playback SDK described in
+[the Frame build guide](mac/FrameV2/README.md). On GitHub Actions without those
+checkouts, `mac/scripts/ci-runtime.zsh` extracts just the Frame modules, tools,
+segno and playback plug-in from a fixed release ZIP. The script checks the pinned
+SHA-256 before extraction and verifies the app signature. The Swift application,
+helpers, frontend and downloader still build from the checked-out sources.
+
+When those private components change, build and test the package with the local
+dependencies first. Pin its version and ZIP digest together for subsequent hosted
+builds. The initial release of a new runtime needs local packaging, signing, the
+Sparkle probe and publication so the pinned inputs are available to hosted CI.
+Changing the release version alone does not update those inputs.
+
 ## App updates
 
 The app uses Sparkle 2.10.0. The feed is:

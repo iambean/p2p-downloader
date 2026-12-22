@@ -1,23 +1,16 @@
-# Mora still-life artwork
+# Mora header artwork
 
-`Resources/Artwork/WineStillLife.png` is a transparent decorative asset generated
-with the built-in ImageGen tool from the approved Mora UI concept. It is bundled
-locally, loaded once, excluded from accessibility, and does not intercept input.
-No wine brand or third-party product label appears in the artwork.
+`Resources/Artwork/WineRibbonPanoramaFullBottle.jpg` is the Frame header.
+ImageGen revised `WineRibbonPanorama.jpg`, the artwork from the approved
+Mora “01 · 桌面静物” mockup. The new photograph shows the full neck of the wine
+bottle, a grapevine label, a fine silk satin ribbon, and a dark ruby pour.
 
-Generation prompt:
+The 2098 × 354 crop extends the dark surface under the title. SwiftUI draws the
+wordmark and localized text over the artwork. Window controls, tabs, and task
+rows are native controls.
 
-> Extract and faithfully recreate only the wine still life from the upper-right
-> of the approved UI mockup as a production decorative asset on a transparent
-> background. No UI, text, window, background rectangle or ground plane. Arrange
-> a slender dark wine bottle with burgundy capsule in the center, a clear
-> thin-stem red wine glass in front left, and a narrow charcoal wine gift box with
-> understated burgundy ribbon behind right. Add a short loose ribbon tail along
-> the base. Keep all objects fully visible and grouped closely. Use refined,
-> understated materials, narrow warm edge highlights, dark charcoal and muted
-> burgundy, without labels. Preserve the reference's silhouette and low-key
-> studio lighting. Use minimal transparent margins, a wider-than-tall centered
-> composition and only a slight contact shadow fading to transparency. The asset
-> will appear around 250 × 170 logical pixels over a flat dark header.
+`Resources/Artwork/FetchRibbonPanorama.jpg` is the Fetch header. The built-in
+ImageGen tool generated the 2172 × 724 photograph. SwiftUI frames the center of
+the photograph and draws the same wordmark and subtitle as in Frame.
 
-The UI itself remains native SwiftUI/AppKit; the asset is not a screenshot overlay.
+> Create a text-free cinematic photo banner for Mora Fetch, a minimalist macOS download workspace. Ultra-wide panoramic composition, with all important visual details in a narrow horizontal band across the center for a 7:1 crop. The left 43% is quiet nearly black blue-green negative space for ivory typography. On the right, a single polished brushed-metal spool and a continuous deep teal satin ribbon catch thin sea-glass highlights on charcoal glass. Restrained premium studio photography, low-key lighting, crisp material detail, dark edges for blending into an ink-teal interface. No people, no text, no icons, no logos, no watermark.

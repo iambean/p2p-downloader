@@ -104,8 +104,26 @@ public enum DropSources {
             return text
         }
         guard lower.hasPrefix("ed2k://|file|") || lower.hasPrefix("magnet:?") else {
-            throw BridgeFailure.message("支持 HTTP/HTTPS、ed2k、磁力链接或本地 .torrent 文件。")
+            throw BridgeFailure.message("支持 X、YouTube、HTTP/HTTPS、ed2k、磁力链接或本地 .torrent 文件。")
         }
         return text
+    }
+
+    /// Send all YouTube page URLs to the metadata resolver before queueing.
+    public static func isYouTubeURL(_ raw: String) -> Bool {
+        guard let url = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              ["http", "https"].contains(url.scheme?.lowercased()),
+              let host = url.host?.lowercased() else { return false }
+        return ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                "youtube-nocookie.com", "www.youtube-nocookie.com", "youtu.be", "www.youtu.be"]
+            .contains(host.hasSuffix(".") ? String(host.dropLast()) : host)
+    }
+
+    public static func isXURL(_ raw: String) -> Bool {
+        guard let url = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              ["http", "https"].contains(url.scheme?.lowercased()),
+              let host = url.host?.lowercased() else { return false }
+        let normalized = host.hasSuffix(".") ? String(host.dropLast()) : host
+        return ["x.com", "www.x.com", "mobile.x.com", "m.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com", "m.twitter.com"].contains(normalized)
     }
 }

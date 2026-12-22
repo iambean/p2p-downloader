@@ -1,0 +1,7 @@
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (subpath (param "TEMP")) (literal "/dev/null"))
+(deny file-read* (subpath (param "HOMEBASE")) (subpath "/Volumes") (subpath "/Applications/Mora.app"))
+(allow file-read* (literal (param "SCRIPT")) (subpath (param "MODELBASE")) (subpath (param "PYBASE")))

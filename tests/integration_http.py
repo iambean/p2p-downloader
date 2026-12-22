@@ -52,6 +52,9 @@ def wait_status(state,gid,wanted,timeout=90):
 
 
 def main():
+    import os
+    from frame_fixture import environment as frame_environment
+    os.environ.update(frame_environment())
     requests=[];slow=True;deny=False
     active={};peak={};counts_lock=threading.Lock()
     class Handler(BaseHTTPRequestHandler):

@@ -1,0 +1,9 @@
+/* The library header stays in the same place in all three views. */
+#tabs:has(.clientSpace){width:100%;margin-right:0;min-width:0}
+#tabs .clientSpace{flex:1}
+#tabs:has(.clientSpace) button{white-space:nowrap}
+#frameView[hidden],.liveFrame #libraryLayout,.liveFrame #mediaNavigation,.liveFrame #sectionTools{display:none!important}
+.liveFrame{overflow:hidden}
+.liveFrame #frameView{display:block;position:fixed;inset:var(--library-tab-height) 0 0}
+.liveFrame #notice:not([hidden]){position:fixed;top:auto;bottom:58px;right:16px;max-width:min(75vw,480px);z-index:10;pointer-events:none;background:#4b343a;padding:10px 13px;color:var(--paper);border-radius:8px}
+@media(max-width:780px){header:has(.clientSpace){padding:0 12px}#tabs:has(.clientSpace) button{padding-inline:9px}}

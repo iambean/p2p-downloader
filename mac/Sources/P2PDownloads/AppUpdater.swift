@@ -1,6 +1,7 @@
 import P2PCore
 import Combine
 import Foundation
+#if !PLAYERQA
 import Sparkle
 import SwiftUI
 
@@ -31,12 +32,37 @@ final class AppUpdater: ObservableObject {
     }
 }
 
-struct UpdateMenuItems: View {
+struct MoraUpdateSettings: View {
     @ObservedObject var updater: AppUpdater
     let l: L10n
     var body: some View {
-        Button(l.text("检查更新…")) { updater.check() }.disabled(!updater.canCheck)
-        Toggle(l.text("自动下载并安装更新"), isOn: Binding(get: { updater.automatic }, set: updater.setAutomatic))
-        Text("Apple Silicon · \(updater.version)")
+        MoraPreferenceGroup(l.text("软件更新")) {
+            HStack {
+                Text("Apple Silicon · \(updater.version)").foregroundStyle(MoraStyle.muted)
+                Spacer()
+                Button(l.text("检查更新…")) { updater.check() }
+                    .buttonStyle(MoraButtonStyle())
+                    .disabled(!updater.canCheck)
+            }
+            Divider()
+            Toggle(l.text("自动下载并安装更新"), isOn: Binding(get: { updater.automatic }, set: updater.setAutomatic))
+                .toggleStyle(.switch)
+        }
     }
 }
+#else
+import SwiftUI
+@MainActor final class AppUpdater: ObservableObject {
+    @Published var canCheck=false
+    @Published var automatic=false
+    let version="Frame V2 · 测试版"
+    init(enabled:Bool){}
+    func check(){}
+    func setAutomatic(_ value:Bool){}
+}
+struct MoraUpdateSettings:View {
+    @ObservedObject var updater:AppUpdater
+    let l:L10n
+    var body:some View {Text("集成测试版不自动更新")}
+}
+#endif

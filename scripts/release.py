@@ -147,7 +147,7 @@ def sign(repo):
     ET.SubElement(item, 'title').text = f'Mora {version}'
     ET.SubElement(item, 'pubDate').text = format_datetime(datetime.now(timezone.utc))
     ET.SubElement(item, 'link').text = f'https://github.com/{repo}/releases/tag/v{version}'
-    for key, value in [('version', build), ('shortVersionString', version), ('minimumSystemVersion', '13.0')]:
+    for key, value in [('version', build), ('shortVersionString', version), ('minimumSystemVersion', info['LSMinimumSystemVersion'])]:
         ET.SubElement(item, '{' + SPARKLE + '}' + key).text = str(value)
     ET.SubElement(item, 'enclosure', {
         'url': f'https://github.com/{repo}/releases/download/v{version}/{archive.name}',
@@ -190,7 +190,7 @@ def publish(repo):
     notes = DIST / 'release-notes.md'
     manifest = json.loads((DIST / 'release-manifest.json').read_text())
     signing = 'Developer ID signed and notarized.' if manifest['signing'] != 'adhoc' else 'Ad-hoc signed; not Apple-notarized. On first installation macOS may require allowing the app in Privacy & Security.'
-    notes.write_text(f'Apple Silicon only · macOS 13+\n\n{signing}\n\nIncludes signed Sparkle automatic updates. Existing Python 3, aMule and aria2 installations are reused.\n\nSource commit: `{sha}`\n')
+    notes.write_text(f'Apple Silicon only · macOS {info["LSMinimumSystemVersion"]}+\n\n{signing}\n\nIncludes signed Sparkle automatic updates. Existing Python 3, aMule and aria2 installations are reused.\n\nSource commit: `{sha}`\n')
     if not existing:
         run(['gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--draft', '--title', 'Mora ' + tag, '--notes-file', notes])
     run(['gh', 'release', 'upload', tag, '--repo', repo, '--clobber', *assets])

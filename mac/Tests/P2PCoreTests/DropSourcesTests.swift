@@ -11,6 +11,30 @@ final class DropSourcesTests: XCTestCase {
             XCTAssertThrowsError(try DropSources.normalize(invalid))
         }
     }
+
+    func testYouTubeHostsRequirePreviewBeforeDownloads() {
+        for source in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                       "https://www.youtube.com/playlist?list=PLexample",
+                       "https://m.youtube.com/shorts/dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ",
+                       "https://www.youtube.com/@channel"] {
+            XCTAssertTrue(DropSources.isYouTubeURL(source))
+        }
+        for source in ["https://youtu.be.example.org/video", "https://example.com/watch?v=dQw4w9WgXcQ"] {
+            XCTAssertFalse(DropSources.isYouTubeURL(source))
+        }
+    }
+
+    func testXHostsRequirePreviewBeforeDownloads() {
+        for source in ["https://x.com/example/status/1234567890",
+                       "https://twitter.com/example/status/1234567890",
+                       "https://mobile.x.com/example/status/1234567890"] {
+            XCTAssertTrue(DropSources.isXURL(source))
+        }
+        for source in ["https://x.com.example.org/example/status/1",
+                       "https://example.com/x.com/example/status/1"] {
+            XCTAssertFalse(DropSources.isXURL(source))
+        }
+    }
     func testHTTPBatchFromTextIsNotCoercedIntoOneURL() async {
         let urls = ["https://example.org/a?x=1", "http://example.org/b"]
         let batch = await DropSources.read([NSItemProvider(object: urls.joined(separator: "\r\n") as NSString)])

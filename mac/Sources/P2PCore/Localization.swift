@@ -1,6 +1,6 @@
 import Foundation
 
-public enum AppLanguage: String, CaseIterable {
+public enum AppLanguage: String, CaseIterable, Sendable {
     case system, chinese = "zh-Hans", english = "en"
     public static func stored(_ value: String?) -> AppLanguage {
         value.flatMap(AppLanguage.init(rawValue:)) ?? .english
@@ -17,15 +17,18 @@ public enum AppLanguage: String, CaseIterable {
     }
 }
 
-public struct L10n {
+public struct L10n: Sendable {
     public let language: AppLanguage
     public init(_ language: AppLanguage) { self.language = language.resolved() }
     public static let catalog: [String: String] = {
-        let packaged = Bundle.main.resourceURL?.appendingPathComponent("locales/en.json")
+        var catalogs = [Bundle.main.resourceURL?.appendingPathComponent("locales/en.json")]
+        #if DEBUG
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("locales/en.json")
-        for url in [packaged, source].compactMap({ $0 }) {
+        catalogs.append(source)
+        #endif
+        for url in catalogs.compactMap({ $0 }) {
             if let data = try? Data(contentsOf: url), let values = try? JSONDecoder().decode([String: String].self, from: data) { return values }
         }
         return [:]

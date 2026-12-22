@@ -1,4 +1,5 @@
 """File operations scoped to a download's authoritative engine file list."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,25 @@ import shutil
 import stat
 import subprocess
 import uuid
+
+
+def move_to_unused_name(source, target):
+    """Reserve a new destination even on removable volumes without hard links."""
+    sidecar = target.with_name('._' + target.name)
+    if os.path.lexists(sidecar):
+        raise FileExistsError(errno.EEXIST, '目标文件名已有 Finder 元数据。', str(target))
+    with target.open('xb') as reservation:
+        try:
+            source.replace(target)
+        except OSError:
+            # Clean up only the empty file that this invocation reserved.
+            try:
+                existing = target.lstat()
+                if existing.st_size == 0 and os.path.samestat(existing, os.fstat(reservation.fileno())):
+                    target.unlink()
+            except FileNotFoundError:
+                pass
+            raise
 
 
 def checked_path(root, path, device=None):

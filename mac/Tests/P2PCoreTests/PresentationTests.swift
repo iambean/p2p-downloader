@@ -2,6 +2,25 @@ import XCTest
 @testable import P2PCore
 
 final class PresentationTests: XCTestCase {
+    func testRecentDirectoryRequiresAnAcceptedDownloadAndPreservesLegacyFixedDirectory() throws {
+        let suite = "Mora.FolderTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(DownloadDirectoryPreference(defaults: defaults).mode, .recent)
+        defaults.set("/old", forKey: "outputDirectory")
+        var preference = DownloadDirectoryPreference(defaults: defaults)
+        XCTAssertEqual(preference.destination, "/old")
+        preference.accepted("/new")
+        preference.save(to: defaults)
+        XCTAssertEqual(preference.destination, "/old")
+        preference.mode = .recent
+        preference.accepted(nil)
+        preference.accepted("")
+        XCTAssertEqual(preference.destination, "/new")
+        preference.save(to: defaults)
+        XCTAssertEqual(DownloadDirectoryPreference(defaults: defaults).destination, "/new")
+    }
+
     func testEnglishDefaultAndSystemDialogPreference() throws {
         let suite = "Mora.LanguageTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

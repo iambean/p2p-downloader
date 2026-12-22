@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN" class="nsfw-protected"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><link rel="stylesheet" href="library.css"><link rel="stylesheet" href="catalog-review.css"><title>Frame</title></head><body>
+<header>
+  <nav id="tabs" aria-label="片库栏目" data-en-label="Library views"></nav>
+</header>
+<p id="notice" role="status" hidden></p>
+<div id="sectionTools" class="library-tools" hidden></div>
+<div id="mediaNavigation" class="media-navigation" hidden>
+  <button id="mediaSidebarToggle" type="button" aria-controls="mediaSidebar" aria-expanded="true" data-action="media-sidebar">
+    <span class="media-sidebar-icon" aria-hidden="true"></span>
+  </button>
+  <nav id="mediaBreadcrumbs" aria-label="媒体路径" data-en-label="Media path"><ol></ol></nav>
+  <button id="sourceManagerButton" type="button" data-action="open-source-manager" data-en="Source management">片源管理</button>
+  <div id="mediaTools" class="library-tools" role="group" aria-label="媒体工具" data-en-label="Media tools">
+    <button id="previewBlur" type="button" role="switch" aria-checked="true" aria-label="模糊封面" data-en-label="Blur previews">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m3 3 18 18M10.5 10.5a2.2 2.2 0 0 0 3 3M6.3 6.3C4.1 8.3 3 12 3 12s4 8 9 8a9 9 0 0 0 4.2-1.2M10 4.4c.65-.24 1.32-.4 2-.4 5 0 9 8 9 8s-.43.85-1.25 2"/>
+      </svg>
+    </button>
+    <input id="search" type="search" autocomplete="off">
+    <button id="refresh" type="button"></button>
+  </div>
+</div>
+<div id="libraryLayout" class="library-layout">
+  <aside id="mediaSidebar" class="media-sidebar" hidden>
+    <nav id="mediaTree" aria-label="媒体目录" data-en-label="Media folders"></nav>
+  </aside>
+  <main id="view"></main>
+</div>
+<div id="mediaContextMenu" class="media-context-menu" role="menu" tabindex="-1" aria-label="目录播放" data-en-label="Folder playback" hidden>
+  <button type="button" role="menuitem" data-context-action="play"><span data-en="Play folder videos">目录播放视频</span><span class="queue-count"></span></button>
+  <button type="button" role="menuitem" data-context-action="slideshow"><span data-en="View all images as a slideshow">幻灯片查看所有图片</span><span class="queue-count"></span></button>
+</div>
+<div id="mediaItemMenu" class="media-context-menu" role="menu" aria-label="媒体操作" data-en-label="Media actions" hidden>
+  <button type="button" role="menuitem" data-item-action="reveal" data-en="Show in Finder">在 Finder 中打开</button>
+  <button type="button" role="menuitem" data-item-action="details" data-en="Details">详情</button>
+  <button type="button" role="menuitem" data-item-action="play" data-en="Play">播放</button>
+  <button type="button" role="menuitem" data-item-action="copy-image" data-en="Copy Image" hidden disabled>复制图片</button>
+</div>
+<dialog id="aiReview"><form id="aiReviewForm">
+  <div class="ai-review-head"><div><h2 data-en="Review AI organization">AI 整理结果</h2><p id="aiReviewMeta" class="dialog-help"></p></div><button type="button" id="aiReviewClose" class="icon-button" aria-label="关闭" data-en-label="Close">×</button></div>
+  <p id="aiReviewError" role="alert"></p><div id="aiTree" class="ai-tree"></div>
+  <footer><button type="button" id="aiRetry" data-en="Retry items needing review">重新处理待核对项</button><button type="button" id="aiReviewCancel" data-en="Keep draft">保留草稿</button><button class="primary" type="submit" id="aiCommit" data-en="Add approved files">确认收录</button></footer>
+</form></dialog>
+<dialog id="organize"><form id="assignment"><h2 id="formTitle"></h2><label><span id="groupLabel"></span><select id="group"></select></label><section id="seriesFields" hidden><label><span id="nameLabel"></span><input id="seriesName" maxlength="240"></label><label><span id="countLabel"></span><input id="expected" type="number" min="1" max="10000" step="1"></label></section><div id="assignRows"></div><p id="formError" role="alert"></p><footer><button type="button" id="cancel"></button><button class="primary" type="submit" id="save"></button></footer></form></dialog>
+<dialog id="mediaDetails" aria-labelledby="mediaDetailsTitle">
+  <div class="ai-review-head">
+    <div><span id="mediaDetailsAvailability" class="media-details-availability" hidden></span><h2 id="mediaDetailsTitle"></h2></div>
+    <button type="button" id="mediaDetailsClose">×</button>
+  </div>
+  <div id="mediaDetailsPreview" class="legacy-preview media-details-preview" hidden>
+    <span id="mediaDetailsPlaceholder" class="media-details-placeholder" data-en="Cover not cached" hidden>封面未缓存</span>
+    <img id="mediaDetailsImage" alt="" hidden>
+    <button type="button" id="mediaDetailsCoverAction" class="media-details-cover-action" hidden>
+      <span class="media-details-cover-icon" aria-hidden="true">
+        <svg class="media-details-play-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M9 5.7v12.6L19 12Z"/></svg>
+        <svg class="media-details-enlarge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+      </span>
+    </button>
+  </div>
+  <div id="mediaDetailsFrame" class="media-details-frame" hidden>
+    <button type="button" id="mediaDetailsOriginal" data-en="View original frame">查看原图</button>
+    <small id="mediaDetailsOriginalStatus" role="status"></small>
+  </div>
+  <dl id="mediaDetailsFields"></dl>
+  <small id="mediaDetailsLinkError" role="alert"></small>
+</dialog>
+<dialog id="catalogReview" aria-labelledby="catalogReviewTitle">
+  <form id="catalogReviewForm">
+    <div class="ai-review-head"><div><h2 id="catalogReviewTitle" data-en="Work associations and tags">作品关联与标签</h2><p id="catalogReviewMeta" class="dialog-help"></p></div>
+      <button type="button" id="catalogClose" aria-label="关闭" data-en-label="Close">×</button></div>
+    <p id="catalogError" role="alert" hidden></p>
+    <div id="catalogReviewBody"></div>
+    <footer><button type="button" id="catalogSkip" data-en="Skip remaining suggestions" hidden>跳过剩余建议</button><button type="button" id="catalogKeep" data-en="Keep draft">保留草稿</button><button type="submit" class="primary" id="catalogSubmit" data-en="Apply classification changes">确认更新分类</button></footer>
+  </form>
+</dialog>
+<script src="catalog-review.js"></script><script src="ai-review.js"></script><script src="cloud.js"></script><script src="media-posters.js"></script><script src="library.js"></script></body></html>

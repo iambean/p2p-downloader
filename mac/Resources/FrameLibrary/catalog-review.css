@@ -1,0 +1,18 @@
+#catalogReview { width:min(680px,92%); max-height:85vh; padding:20px }
+#catalogReviewForm { display:flex; flex-direction:column; max-height:calc(85vh - 42px) }
+#catalogReviewBody { overflow:auto; min-height:0 }
+#catalogReview .catalog-set { border-top:1px solid var(--line) }
+#catalogReview summary { padding:11px 2px; cursor:pointer; font-weight:600 }
+#catalogReview .catalog-entry { padding:12px 2px; border-top:1px solid var(--line); margin-inline-start:14px }
+#catalogReview .entry-check { display:flex; gap:8px; align-items:baseline; margin:0 }
+#catalogReview .entry-check input { width:auto; flex:none; accent-color:var(--coral) }
+#catalogReview .entry-check small { margin-left:auto; white-space:nowrap }
+#catalogReview .catalog-fields, .candidate-classification[open] { display:flex; gap:8px; flex-wrap:wrap }
+#catalogReview .catalog-fields label,.candidate-classification label { flex:1 1 170px; display:grid; gap:3px; min-width:0; color:var(--muted) }
+#catalogReview .catalog-fields input,.candidate-classification input { min-width:0; width:100% }
+#catalogReview .catalog-evidence { margin:6px 0; color:var(--muted); font-size:12px }
+#catalogReviewMeta { margin-bottom:10px }
+#catalogError { color:var(--coral); overflow-wrap:anywhere }
+#catalogReview footer { flex:none }
+.candidate-classification { margin-top:5px }
+.candidate-classification summary { width:100%; color:var(--muted); cursor:pointer }

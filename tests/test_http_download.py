@@ -63,15 +63,24 @@ class HTTPQueueTests(unittest.TestCase):
         self.assertEqual(item['source'],'https://example.org/download?signature=a%2Bb');self.assertEqual(item['protocol'],'http');probe.assert_not_called()
         for bad in ['http://','http://user:pass@example.org/file','https://h:99999/x','https://h/a b','https://h/a\nother']:
             with self.subTest(bad=bad),self.assertRaises(ValueError):engine.classify(bad)
-    def test_html_disguised_as_a_completed_binary_is_not_success(self):
+    def test_completed_http_history_is_not_downgraded_by_snapshot_file_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             file=Path(tmp)/'file.bin';file.write_bytes(b'<!DOCTYPE html><html>Sign in</html>')
             size=file.stat().st_size
             value=dict(gid='a'*16,status='complete',totalLength=str(size),completedLength=str(size),files=[dict(path=str(file),length=str(size),uris=[dict(uri='https://example.org/file')])])
             result=bridge.bt_task(value,dict(size=0,content_type='application/octet-stream'))
-            self.assertEqual(result['status'],'error');self.assertIn('网页',result['detail'])
+            self.assertEqual(result['status'],'complete')
+            # A discrepancy in the engine's original byte count is a transfer error.
             result=bridge.bt_task(value,dict(size=size+1024,content_type='application/octet-stream'))
-            self.assertEqual(result['status'],'error');self.assertIn('大小',result['detail'])
+            self.assertEqual(result['status'],'error')
+            self.assertIn('大小',result['detail'])
+            state = Path(tmp) / 'state'
+            bridge.save_json(state / 'gui/http-downloads.json', {
+                'fixture': dict(gid=value['gid'], size=size, content_type='application/octet-stream', path=str(file))
+            })
+            with patch.object(bridge, 'rpc', return_value=value):
+                with self.assertRaisesRegex(RuntimeError, '保存的是网页'):
+                    bridge.handle(state, dict(action='revealTask', backend='bt', id=value['gid']))
 
     def test_parallel_settings_persist_without_starting_an_engine(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(bridge,'start_bt') as start:

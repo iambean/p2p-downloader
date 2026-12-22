@@ -1,0 +1,11 @@
+.clientBody{display:block;height:100%;overflow:hidden}
+#shell{height:100%}
+#shell.noside{grid-template-columns:1fr}
+.protected .art img{filter:blur(var(--cover-blur-radius,9px))}
+#batch{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:7px 20px}
+.choosing main{grid-template-rows:58px 46px 47px minmax(0,1fr) 52px}
+.card .pick{position:absolute;top:8px;left:8px;z-index:4;width:18px;height:18px;min-height:0;accent-color:var(--coral);margin:0;cursor:pointer}
+.choosing .list .pick{position:static;flex:none}
+.card:has(.pick:checked){border-color:var(--coral);background:var(--active)}
+@media(max-width:900px){#toolbar select{width:min(130px,16vw)}#batch{padding-inline:13px}}
+@media(max-width:760px){#toolbar #disk{width:110px}#toolbar #tag{width:82px!important}#toolbar{gap:5px}#chooseRows{padding-inline:8px}}

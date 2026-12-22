@@ -1,5 +1,6 @@
 """Offline regression checks; no public P2P connection or download."""
 import contextlib
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -16,6 +17,19 @@ LINK = 'ed2k://|file|%E6%B5%8B%E8%AF%95%20file.bin|123|0123456789abcdef012345678
 
 
 class P2PTests(unittest.TestCase):
+    def test_only_youtube_video_pages_use_video_extractor(self):
+        identifier = 'jNQXAC9IVRw'
+        item = p2p.classify('https://m.youtube.com/watch?list=PLexample&v=' + identifier)
+        self.assertEqual((item['protocol'], item['id']), ('youtube', identifier))
+        for source in ('https://files.example/movie.mp4',
+                       'https://youtube.com.example.org/watch?v=' + identifier):
+            self.assertEqual(p2p.classify(source)['protocol'], 'http')
+        playlist = p2p.classify('https://www.youtube.com/playlist?list=PL0123456789abcdef')
+        self.assertEqual((playlist['protocol'], playlist['kind']), ('youtube', 'playlist'))
+        for source in ('https://www.youtube.com/playlist', 'https://www.youtube.com/@channel', 'https://youtu.be/bad'):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                p2p.classify(source)
+
     def test_ed2k_unicode_and_source_extension(self):
         item = p2p.classify(LINK + '|sources,127.0.0.1:4662|/')
         self.assertEqual(item['name'], '测试 file.bin')
@@ -100,6 +114,58 @@ class P2PTests(unittest.TestCase):
                 self.assertEqual(argv[-1], source)
                 self.assertIn('--allow-overwrite=false', argv)
                 self.assertNotIn('shell', run.call_args.kwargs)
+
+    def test_bt_completion_uses_this_run_aria2_file_list_not_cumulative_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'files'
+            old = output / 'old.mp4'
+            torrent = root / 'fixture.torrent'
+            info = {b'name': b'package', b'files': [
+                {b'length': 3, b'path': [b'new-one.mp4']},
+                {b'length': 3, b'path': [b'new-two.mp4']},
+            ]}
+            torrent.write_bytes(p2p.bencode_dict({b'info': info}))
+            source = str(torrent)
+            new_one = output / 'package' / 'new-one.mp4'
+            new_two = output / 'package' / 'new-two.mp4'
+
+            def run_aria2(args):
+                log = Path(next(value[6:] for value in args if value.startswith('--log=')))
+                log.parent.mkdir(parents=True, exist_ok=True)
+                old.write_bytes(b'old')
+                new_one.parent.mkdir(parents=True, exist_ok=True)
+                new_one.write_bytes(b'one')
+                new_two.write_bytes(b'two')
+                log.write_text(f'Download complete: {new_one}\nDownload complete: {new_two}\n', encoding='utf-8')
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch('engine.require', return_value='/fake/aria2c'), patch('engine.subprocess.run', side_effect=run_aria2):
+                result = p2p.download(root, p2p.classify(source), str(output))
+            self.assertEqual(result['status'], 'complete')
+            self.assertEqual({Path(item['path']).name for item in result['completed_files']}, {'new-one.mp4', 'new-two.mp4'})
+            self.assertNotIn('old.mp4', {Path(item['path']).name for item in result['completed_files']})
+
+    def test_magnet_accepts_only_matching_saved_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            info = {b'name': b'package', b'files': [{b'length': 3, b'path': [b'one.mp4']}]}
+            info_hash = hashlib.sha1(p2p.bencode_dict(info)).hexdigest()
+            source = 'magnet:?xt=urn:btih:' + info_hash
+            output = root / 'files'
+            metadata = output / (info_hash + '.torrent')
+            metadata.parent.mkdir(parents=True)
+
+            def run_aria2(args):
+                metadata.write_bytes(p2p.bencode_dict({b'info': info}))
+                target = output / 'package' / 'one.mp4'
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'one')
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch('engine.require', return_value='/fake/aria2c'), patch('engine.subprocess.run', side_effect=run_aria2):
+                result = p2p.download(root, p2p.classify(source), str(output))
+            self.assertEqual([Path(item['path']).name for item in result['completed_files']], ['one.mp4'])
 
 
 if __name__ == '__main__':

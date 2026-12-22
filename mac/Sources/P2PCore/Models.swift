@@ -1,5 +1,54 @@
 import Foundation
 
+public struct YouTubeSessionCookie: Codable, Sendable {
+    public let domain: String
+    public let path: String
+    public let name: String
+    public let value: String
+    public let secure: Bool
+    public let expires: Int
+    public let httpOnly: Bool
+
+    public init?(cookie: HTTPCookie) {
+        let host = cookie.domain.lowercased()
+        guard host == "youtube.com" || host.hasSuffix(".youtube.com"),
+              cookie.expiresDate.map({ $0.timeIntervalSinceNow > 0 }) ?? true,
+              !cookie.name.isEmpty, cookie.path.hasPrefix("/"),
+              [host, cookie.path, cookie.name, cookie.value].allSatisfy({
+                  $0.rangeOfCharacter(from: .controlCharacters) == nil
+              }) else { return nil }
+        domain = host
+        path = cookie.path
+        name = cookie.name
+        value = cookie.value
+        secure = cookie.isSecure
+        expires = Int(cookie.expiresDate?.timeIntervalSince1970 ?? 0)
+        httpOnly = cookie.isHTTPOnly
+    }
+}
+
+public struct DiagnosticInfo: Codable, Equatable, Identifiable {
+    public let code: String
+    public let stage: String
+    public let upstream: String
+    public let exitCode: Int?
+    public var id: String { code + ":" + stage + ":" + upstream }
+    public static func safeText(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)https?://[^\s<>]+"#, with: "<URL>", options: .regularExpression)
+            .replacingOccurrences(of: #"(?im)\b(authorization|proxy-authorization|cookie|set-cookie)\s*[:=]\s*[^\n]+"#,
+                                  with: "$1: <redacted>", options: .regularExpression)
+    }
+    public var hasUpstream: Bool { !upstream.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var supportsYouTubeRecovery: Bool {
+        ["youtube_bot_verification", "youtube_login_required", "youtube_age_restricted",
+         "youtube_private_video"].contains(code)
+    }
+}
+
+public enum YouTubeAccessMode: String {
+    case anonymous, account, unreported
+}
+
 public struct DownloadTask: Codable, Identifiable, Equatable {
     public let id: String
     public let name: String
@@ -11,20 +60,102 @@ public struct DownloadTask: Codable, Identifiable, Equatable {
     public let sources: String
     public let path: String
     public let detail: String
+    public var diagnostic: DiagnosticInfo? = nil
+    public var retryEligible: Bool? = nil
+    public var retryGroupCount: Int? = nil
+    public var retryGroupKind: String? = nil
+    public var recoverySource: String? = nil
+    public var downloadAddress: String? = nil
+    public var verificationHeld: Bool? = nil
+    public var verificationProbe: Bool? = nil
+    public var volumeOffline: Bool? = nil
+    public var canStartWaiting: Bool? = nil
+    public var attentionCode: String? = nil
+    public var retryAvailable: Bool? = nil
+    public var pendingCleanup: Bool? = nil
     public var transferProtocol: String? = nil
     public var completedBytes: Int64? = nil
-    public var isHTTP: Bool { transferProtocol == "http" }
-    public var protocolTitle: String { isHTTP ? "HTTP" : backend == "ed2k" ? "ED2K" : "BT" }
-    public var controlAction: String { status == "error" && isHTTP ? "retry" : status == "paused" ? "resume" : "pause" }
+    public var frameArchive: ArchiveOutcome? = nil
+    public var youtubeAccessMode: String? = nil
+    public var platform: String? = nil
+    public var isX: Bool { backend == "youtube" && (platform?.lowercased() == "x" || transferProtocol?.lowercased() == "x") }
+    public var isYouTube: Bool { backend == "youtube" && !isX }
+    public var currentYouTubeAccess: YouTubeAccessMode? {
+        guard isYouTube, status == "active" else { return nil }
+        return youtubeAccessMode.flatMap(YouTubeAccessMode.init(rawValue:)) ?? .unreported
+    }
+    public var isHTTP: Bool { backend == "bt" && transferProtocol == "http" }
+    public var isStreamDownload: Bool { isHTTP || isYouTube || isX }
+    public var isKnownBackend: Bool { ["youtube", "bt", "ed2k"].contains(backend) }
+    public var protocolTitle: String {
+        if isX { return "X" }
+        if isYouTube { return "YouTube" }
+        if isHTTP { return "HTTP" }
+        switch backend {
+        case "ed2k": return "ED2K"
+        case "bt": return "BT"
+        default: return "未知"
+        }
+    }
+    public var canPauseWaitingNow: Bool {
+        status == "waiting"
+            && isKnownBackend
+            && !(verificationHeld == true && verificationProbe != true)
+    }
+    public var canStartWaitingNow: Bool {
+        status == "waiting"
+            && isYouTube
+            && canStartWaiting == true
+            && !(verificationHeld == true && verificationProbe != true)
+    }
+    public var canRetry: Bool {
+        guard isKnownBackend, pendingCleanup != true, isStreamDownload,
+              status == "error" || status == "unavailable" else { return false }
+        return retryAvailable ?? (status == "error")
+    }
+    public var controlAction: String {
+        guard isKnownBackend, pendingCleanup != true else { return "" }
+        if canRetry { return "retry" }
+        if status == "paused" { return "resume" }
+        if status == "active" || canPauseWaitingNow { return "pause" }
+        return ""
+    }
     public var controlTitle: String { controlAction == "retry" ? "重试下载" : controlAction == "resume" ? "恢复" : "暂停" }
     public var transferSizeTitle: String {
-        guard isHTTP else { return sizeTitle }
+        guard isStreamDownload else { return sizeTitle }
         let done = ByteCountFormatter.string(fromByteCount: completedBytes ?? 0, countStyle: .file)
         return done + " / " + (size > 0 || isFinished ? sizeTitle : "—")
     }
     public var key: String { backend + ":" + id }
-    public var isFinished: Bool { status == "complete" }
-    public var canControl: Bool { ["active", "waiting", "paused"].contains(status) || (isHTTP && status == "error") }
+    public var isFinished: Bool { TaskFilter.category(for: self) == .complete }
+    /// Keep actionable problems in row metadata while exposing one of four
+    /// visible states to the user.
+    public var needsAttention: Bool {
+        guard isKnownBackend else { return true }
+        if pendingCleanup == true { return true }
+        if isYouTube && status == "waiting" && verificationHeld == true && verificationProbe != true { return true }
+        return !["active", "verifying", "waiting", "paused", "complete"].contains(status)
+    }
+    public var requiresYouTubeVerification: Bool {
+        isYouTube && (retryEligible == true || (needsAttention && diagnostic?.supportsYouTubeRecovery == true))
+    }
+    public var failedArchive: ArchiveOutcome? {
+        guard status == "complete", let archive = frameArchive, archive.ok == false,
+              archive.status != "pending" else { return nil }
+        return archive
+    }
+    public var hasErrorDetails: Bool {
+        needsAttention || requiresYouTubeVerification || diagnostic != nil || failedArchive != nil
+    }
+    public var canResumeInBatch: Bool {
+        guard TaskFilter.paused.matches(self), !requiresYouTubeVerification else { return false }
+        return controlAction == "resume" || controlAction == "retry"
+    }
+    public var canControl: Bool { !controlAction.isEmpty }
+    public var canTrashFiles: Bool {
+        isKnownBackend && volumeOffline != true && attentionCode != "download_stage_unavailable"
+            && (status != "unavailable" || ((isYouTube || isX) && attentionCode == "download_file_missing"))
+    }
     public func deletionMessage(deleteFiles: Bool) -> String {
         if deleteFiles {
             return "该任务对应的已下载文件将移到废纸篓，包括未完成文件和续传数据。"
@@ -35,22 +166,74 @@ public struct DownloadTask: Codable, Identifiable, Equatable {
         return "仅移除任务，已下载的文件保留在原目录。"
     }
     public var statusTitle: String {
-        switch status {
-        case "active": return isHTTP && (completedBytes ?? 0) == 0 && speed.isEmpty ? "正在连接服务器" : "正在下载"
-        case "paused": return "已暂停"
-        case "complete": return "已完成"
-        case "verifying": return "正在校验"
-        case "error": return "下载出错"
-        case "unavailable": return "需要检查文件"
-        case "removed": return "已移除"
-        default: return isHTTP ? "等待下载" : size == 0 && backend == "bt" ? "等待磁力元数据" : "等待来源"
-        }
+        TaskFilter.category(for: self).rawValue
     }
     public var sizeTitle: String {
         size > 0 || isFinished ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : "大小待确认"
     }
-    public var progressTitle: String { isHTTP && size == 0 && !isFinished ? "—" : String(format: "%.1f%%", min(100, max(0, progress))) }
+    public var progressTitle: String { isStreamDownload && size == 0 && !isFinished ? "—" : String(format: "%.1f%%", min(100, max(0, progress))) }
     public var fraction: Double { min(1, max(0, progress / 100)) }
+
+}
+
+public enum TaskClearScope: String, CaseIterable, Identifiable {
+    case failed
+    case active
+    case waiting
+    case paused
+    case completed
+    case all
+
+    public var id: String { rawValue }
+
+    public func matches(_ task: DownloadTask) -> Bool { matches(ClearTaskTarget(task: task)) }
+
+    public func matches(_ target: ClearTaskTarget) -> Bool {
+        if self == .failed {
+            return target.pendingCleanup == true ||
+                !["active", "verifying", "waiting", "paused", "complete"].contains(target.status) ||
+                !["youtube", "bt", "ed2k"].contains(target.backend)
+        }
+        let category = TaskFilter.category(forBackend: target.backend, status: target.status,
+                                           blocked: target.verificationBlocked == true || target.pendingCleanup == true)
+        return categoryMatches(category)
+    }
+
+    private func categoryMatches(_ category: TaskFilter) -> Bool {
+        switch self {
+        case .failed: return false
+        case .active: return category == .active
+        case .waiting: return category == .waiting
+        case .paused: return category == .paused
+        case .completed: return category == .complete
+        case .all: return true
+        }
+    }
+}
+
+public struct ClearTaskTarget: Codable, Equatable {
+    public let backend: String
+    public let id: String
+    public let status: String
+    public let verificationBlocked: Bool?
+    public let pendingCleanup: Bool?
+
+    public init(task: DownloadTask) {
+        backend = task.backend
+        id = task.id
+        status = task.status
+        verificationBlocked = task.isYouTube && task.status == "waiting"
+            ? (task.verificationHeld == true && task.verificationProbe != true) : nil
+        pendingCleanup = task.pendingCleanup == true ? true : nil
+    }
+
+    public var isSupported: Bool {
+        guard ["youtube", "bt", "ed2k"].contains(backend),
+              ["active", "waiting", "paused", "verifying", "complete", "error", "unavailable"].contains(status)
+        else { return false }
+        let length = backend == "youtube" ? 64 : backend == "bt" ? 16 : 32
+        return id.utf8.count == length && id.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
 }
 
 public struct EngineState: Codable, Identifiable {
@@ -75,7 +258,66 @@ public struct EngineState: Codable, Identifiable {
     }
 }
 
+public struct ArchiveOutcome: Codable, Equatable {
+    public let ok: Bool?
+    public let status: String?
+    public let error: String?
+}
+
+public struct YouTubePreviewEntry: Codable, Identifiable {
+    public var playlist_id: String? = nil
+    public var playlist_title: String? = nil
+    public var playlist_index: Int? = nil
+    public var playlist_count: Int? = nil
+    public var episodeNumber: Int? = nil
+    public let id: String
+    public let title: String
+    public let channel: String?
+    public let duration: Int?
+}
+
+public struct YouTubePreview: Codable, Identifiable {
+    public var id: String { source }
+    public let kind: String
+    public let title: String
+    public let channel: String?
+    public let source: String
+    public let playlistSource: String?
+    public var seriesUUID: String? = nil
+    public var seriesTitle: String? = nil
+    public var expectedEpisodeCount: Int? = nil
+    public var entries: [YouTubePreviewEntry]
+    public let skipped: Int
+    public var destination: String
+    public var platform: String? = nil
+    public var previewToken: String? = nil
+    public var isXPost: Bool { platform?.lowercased() == "x" }
+}
+
+public struct YouTubeRelocationPlan: Codable, Identifiable, Equatable {
+    public let id: String
+    public let taskIDs: [String]
+    public let originalDirectory: String
+    public let partialCount: Int
+    public let activeCount: Int?
+    public let scope: String
+}
+
 public struct BridgeReply: Codable {
+    public let relocation: YouTubeRelocationPlan?
+    public let preview: YouTubePreview?
+    public let sampleBytes: Int64?
+    public let videoCodec: String?
+    public let switched: Bool?
+    public let queued: Int?
+    public let duplicates: Int?
+    public let failed: Int?
+    public let errors: [String]?
+    public let failedEntryIDs: [String]?
+    public let cleared: Int?
+    public let skipped: Int?
+    public let acceptedDirectory: String?
+    public let diagnostic: DiagnosticInfo?
     public var tasks: [DownloadTask]?
     public var engines: [EngineState]?
     public var folders: [String: String]?
@@ -84,8 +326,24 @@ public struct BridgeReply: Codable {
     public let message: String?
     public let error: String?
     public let revealPath: String?
+    public let youtubeSession: YouTubeSession?
+    public let youtubeRecovery: YouTubeRecovery?
     public static let empty = try! JSONDecoder().decode(BridgeReply.self, from: Data("{}".utf8))
     public static let demo = try! JSONDecoder().decode(BridgeReply.self, from: Data(demoJSON.utf8))
+}
+
+public struct YouTubeSession: Codable, Equatable {
+    public let profileID: String?
+    public let generation: Int?
+    public let epoch: String?
+    public let enabled: Bool
+    public let detail: String?
+}
+
+public struct YouTubeRecovery: Codable, Equatable {
+    public let verificationHeld: Bool
+    public let retryEligible: Int
+    public let waiting: Int
 }
 
 public struct RemovalOptions {
@@ -113,13 +371,50 @@ private let demoJSON = #"""
 """#
 
 public enum TaskFilter: String, CaseIterable {
-    case all = "全部", active = "进行中", paused = "已暂停", complete = "已完成"
-    public func matches(_ task: DownloadTask) -> Bool {
-        switch self {
-        case .all: return true
-        case .active: return ["active", "waiting", "verifying"].contains(task.status)
-        case .paused: return task.status == "paused"
-        case .complete: return task.isFinished
+    case all = "全部", waiting = "等待下载", active = "下载中", paused = "暂停", complete = "已完成"
+
+    public static func category(forStatus status: String) -> TaskFilter {
+        switch status {
+        case "active", "verifying":
+            return .active
+        case "waiting":
+            return .waiting
+        case "paused":
+            return .paused
+        case "complete":
+            return .complete
+        default:
+            return .paused
         }
     }
+
+    public static func category(forBackend backend: String, status: String, blocked: Bool = false) -> TaskFilter {
+        guard !blocked, ["youtube", "bt", "ed2k"].contains(backend) else { return .paused }
+        return category(forStatus: status)
+    }
+
+    public static func category(for task: DownloadTask) -> TaskFilter {
+        let held = task.isYouTube && task.status == "waiting" && task.verificationHeld == true && task.verificationProbe != true
+        return category(forBackend: task.backend, status: task.status, blocked: held || task.pendingCleanup == true)
+    }
+
+    public func matches(_ task: DownloadTask) -> Bool {
+        self == .all || Self.category(for: task) == self
+    }
+}
+
+/// Counts for the entire snapshot, independent of which rows are being shown.
+public struct TaskCounts {
+    private var counts: [TaskFilter: Int] = [:]
+
+    public init(_ tasks: [DownloadTask]) {
+        counts[.all] = tasks.count
+        for task in tasks {
+            counts[TaskFilter.category(for: task), default: 0] += 1
+        }
+    }
+
+    public subscript(filter: TaskFilter) -> Int { counts[filter, default: 0] }
+    public var unfinished: Int { self[.all] - self[.complete] }
+
 }

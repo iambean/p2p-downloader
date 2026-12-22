@@ -1,0 +1,346 @@
+--- ChaosPlayerApp.swift
++++ ChaosPlayerApp.swift
+@@ -1,4 +1,5 @@
+ import AppKit
++import AVFoundation
+ import ChaosPlayerCore
+ import SwiftData
+ import SwiftUI
+@@ -27,6 +28,42 @@
+         }
+     }
+
++    @objc static func closeFrameWindow() -> NSNumber {
++        shared.window?.close()
++        return true
++    }
++    @objc static func frameWindow() -> NSWindow? { shared.window }
++    @objc static func frameStatus() -> NSDictionary {
++        let engine = shared.state.engine
++        var result:[String:Any] = [
++            "av":engine.usesAVFoundation, "time":engine.currentTime,
++            "duration":engine.duration,"position":shared.state.playlistService.currentIndex,
++            "count":shared.state.playlistService.entries.count,"hashed":engine.frameInput?.hashedBytes ?? -1,
++            "mirrored":shared.controls.mirrored,"turns":shared.controls.quarterTurns,
++            "preview":shared.controls.preview.image != nil, "queue":shared.controls.showsQueue
++        ]
++        result["player"]=engine.avPlayerForView
++        #if PLAYERQA
++        result["decoded"]=engine.vlcPlayer.statistics?.decodedVideo ?? 0
++        result["displayed"]=engine.vlcPlayer.statistics?.displayedPictures ?? 0
++        result["fallback"]=engine.frameInput?.triedNative ?? false
++        #endif
++        return result as NSDictionary
++    }
++    #if PLAYERQA
++    @objc static func testControls() -> NSNumber {
++        shared.controls.rotate(by: 1)
++        shared.controls.toggleMirror()
++        shared.controls.setScrubbing(true)
++        shared.controls.setPosition(0.25)
++        return true
++    }
++    @objc static func testNext() -> NSNumber {
++        shared.controls.setScrubbing(false)
++        Task { try? await shared.state.playlistService.playNext() }
++        return true
++    }
++    #endif
+     @objc static func checkpointProgress() -> NSNumber {
+         shared.state.engine.checkpointProgress()
+         return true
+@@ -42,7 +79,7 @@
+     @objc(appendMedia:)
+     static func appendMedia(_ payload: NSDictionary) -> NSNumber {
+         guard let window = shared.window, let requestedWindow = payload["window"] as? NSWindow, window === requestedWindow,
+-              let input = QueueInput(payload), input.entries.allSatisfy({ $0.url.isFileURL }) else { return false }
++              let input = QueueInput(payload), input.entries.allSatisfy({ FrameInput.permits($0.url,native:payload["nativePlayback"] as? Bool == true) }) else { return false }
+         shared.positionKeys.merge(input.keys, uniquingKeysWith: { original, _ in original })
+         shared.state.playlistService.append(input.entries)
+         shared.controls.openQueue()
+@@ -54,7 +91,7 @@
+         let keys: [URL: String]
+
+         init?(_ payload: NSDictionary) {
+-            guard let urls = payload["urls"] as? [URL], !urls.isEmpty else { return nil }
++            guard let urls = payload["urls"] as? [URL], !urls.isEmpty, urls.allSatisfy({ FrameInput.permits($0,native:payload["nativePlayback"] as? Bool == true) }) else { return nil }
+             let titles = payload["titles"] as? [String] ?? (payload["title"] as? String).map { [$0] } ?? []
+             let positions = payload["resumePositions"] as? [Double] ?? []
+             let positionKeys = payload["positionKeys"] as? [String] ?? []
+@@ -80,8 +117,31 @@
+         let playerWindow = window ?? makeWindow(localization: localization)
+         window = playerWindow
+         if playerWindow.isMiniaturized { playerWindow.deminiaturize(nil) }
+-        playerWindow.makeKeyAndOrderFront(nil)
++        #if PLAYERQA || DRIVEQA
++        state.engine.setMuted(true)
++        #if DRIVEQA
++        if CommandLine.arguments.dropFirst().first=="focus" {
++            let curtain = NSView(frame:playerWindow.contentView!.bounds)
++            curtain.wantsLayer = true
++            curtain.layer?.backgroundColor = NSColor.black.cgColor
++            curtain.autoresizingMask=[.width,.height]
++            playerWindow.contentView?.addSubview(curtain,positioned:.above,relativeTo:nil)
++            NSApp.activate(ignoringOtherApps:true)
++            playerWindow.makeKeyAndOrderFront(nil)
++        } else {
++            playerWindow.alphaValue=0
++            playerWindow.ignoresMouseEvents=true
++            playerWindow.orderBack(nil)
++        }
++        #else
++        playerWindow.alphaValue=0
++        playerWindow.ignoresMouseEvents=true
++        playerWindow.orderBack(nil)
++        #endif
++        #else
+         NSApp.activate(ignoringOtherApps: true)
++        playerWindow.makeKeyAndOrderFront(nil)
++        #endif
+
+         request = Task {
+             do {
+@@ -166,6 +226,7 @@
+         controls.detach()
+         positionKeys.removeAll()
+         window = nil
++        FrameInput.signal("stopped",url:nil)
+     }
+ }
+ #else
+--- MoraPlaybackView.swift
++++ MoraPlaybackView.swift
+@@ -131,8 +131,8 @@
+     }
+
+     private func updatePreview() {
+-        guard let url = engine.currentURL else { return }
+-        preview.request(url: url, seconds: previewFraction * engine.duration, duration: engine.duration)
++        guard let url = engine.currentURL, let input = engine.frameInput else { return }
++        preview.request(url: url, seconds: previewFraction * engine.duration, duration: engine.duration, input:input)
+     }
+
+     func setScrubbing(_ dragging: Bool) {
+@@ -605,7 +605,7 @@
+                 }
+                 Spacer()
+                 Button(action: chooseFiles) {
+-                    Label(text("添加文件…", "Add files…"), systemImage: "plus")
++                    Label(text("从片库添加…", "Add from library…"), systemImage: "plus")
+                 }
+                 .tint(MoraPlayerPalette.coral)
+             }
+@@ -700,6 +700,9 @@
+     }
+
+     nonisolated private static func thumbnail(for url: URL, audio: Bool) async -> CGImage? {
++        if url.scheme=="frame-local" {
++            return await FrameQueueCover.get(url)
++        }
+         if url.isFileURL {
+             var attributes = stat()
+             // Browsing a queue must not download every cloud placeholder for a preview.
+--- PlaybackEngine.swift
++++ PlaybackEngine.swift
+@@ -28,7 +28,11 @@
+ @MainActor
+ @Observable
+ public final class PlaybackEngine {
+-    public private(set) var state: PlaybackState = .idle
++    public private(set) var state: PlaybackState = .idle {
++        didSet {
++            if case .error = state { FrameInput.signal("playback-failed",url:currentURL) }
++        }
++    }
+     public private(set) var currentTime: TimeInterval = 0
+     public private(set) var duration: TimeInterval = 0
+     public private(set) var volume: Float = 1
+@@ -40,9 +44,14 @@
+     public private(set) var subtitleTracks: [TrackInfo] = []
+     public private(set) var usesAVFoundation = false
+
++    #if PLAYERQA
++    public let vlcPlayer = Player(instance:try! VLCInstance(arguments: ["--no-video-title-show","--stats","--no-snapshot-preview"]))
++    #else
+     public let vlcPlayer = Player()
++    #endif
+     public let packManager: CodecPackManager
+
++    @ObservationIgnored public private(set) var frameInput: FrameInput?
+     private var avPlayer: AVPlayer?
+     @ObservationIgnored private(set) var playbackSession: UInt64 = 0
+     @ObservationIgnored var onNaturalEnd: ((URL) -> Void)?
+@@ -129,6 +138,22 @@
+         state = .opening
+         engineFallbackAttempted = false
+
++        let session = playbackSession
++        let input = try FrameInput(url:url)
++        frameInput = input
++        do {
++            try await input.prepare()
++            try Task.checkCancellation()
++            guard playbackSession==session else {throw CancellationError()}
++        } catch {
++            input.close()
++            if playbackSession == session {
++                frameInput = nil
++                FrameInput.signal("verification-failed",url:url)
++            }
++            throw error
++        }
++        FrameInput.signal("loading",url:url)
+         let forceVLC = httpHeaders != nil
+         let choice = packManager.engineChoice(for: url)
+
+@@ -197,6 +222,8 @@
+         avPlayer?.pause()
+         avPlayer = nil
+
++        frameInput?.close()
++        frameInput = nil
+         vlcPlayer.stop()
+         usesAVFoundation = false
+         currentTime = 0
+@@ -242,6 +269,7 @@
+
+     private func finishPlayback(at url: URL) {
+         state = .ended
++        FrameInput.signal("ended",url:url)
+         onProgressCheckpoint?(url, currentTime, true)
+         onNaturalEnd?(url)
+     }
+@@ -297,7 +325,8 @@
+
+     private func openWithVLC(url: URL, resumeAt: TimeInterval, httpHeaders: [String: String]? = nil) throws {
+         usesAVFoundation = false
+-        let media = try Media(url: url)
++        guard let frameInput else {throw CancellationError()}
++        let media = try frameInput.media()
+         if let httpHeaders, !httpHeaders.isEmpty {
+             let headerLine = httpHeaders
+                 .map { "\($0.key): \($0.value)" }
+@@ -333,14 +362,11 @@
+         httpHeaders: [String: String]? = nil
+     ) async throws {
+         usesAVFoundation = true
+-        let asset: AVURLAsset
+-        if let httpHeaders, !httpHeaders.isEmpty {
+-            asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": httpHeaders])
+-        } else {
+-            asset = AVURLAsset(url: url)
+-        }
+-        let item = AVPlayerItem(asset: asset)
+-        let player = AVPlayer(playerItem: item)
++        guard let frameInput else {throw CancellationError()}
++        frameInput.triedNative=true
++        let item = AVPlayerItem(asset:frameInput.asset)
++        let player = AVPlayer(playerItem:item)
++        player.allowsExternalPlayback=false
+         avPlayer = player
+         pendingResume = resumeAt.isFinite && resumeAt > 0 ? resumeAt : nil
+         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
+@@ -361,22 +387,18 @@
+             }
+         }
+
+-        avStatusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
++        avStatusObservation = item.observe(\.status, options: [.initial,.new]) { [weak self] item, _ in
+             Task { @MainActor [weak self, weak item] in
+                 guard let self, let item, self.avPlayer?.currentItem === item else { return }
+                 switch item.status {
+                 case .readyToPlay:
+                     self.state = .playing
+-                    self.engineFallbackAttempted = false
++                    FrameInput.signal("playing",url:self.currentURL)
+                 case .failed:
+                     // If AVFoundation fails async, try VLC as fallback.
+                     if !self.engineFallbackAttempted, self.currentURL != nil {
+                         self.engineFallbackAttempted = true
+-                        self.state = .error(Self.enrichError(
+-                            "系统播放器不可用，尝试 VLC…",
+-                            title: self.title,
+-                            url: self.currentURL
+-                        ))
++                        self.state = .opening
+                         await self.tryVLCFallback()
+                     } else {
+                         let detail = item.error?.localizedDescription ?? "未知错误"
+@@ -438,7 +460,6 @@
+
+         do {
+             try openWithVLC(url: url, resumeAt: pendingResume ?? currentTime, httpHeaders: nil)
+-            engineFallbackAttempted = false
+         } catch {
+             state = .error(Self.enrichError(
+                 "无法播放（\(error.localizedDescription)）",
+@@ -464,7 +485,7 @@
+                     switch vlcState {
+                     case .playing:
+                         self.state = .playing
+-                        self.engineFallbackAttempted = false
++                        FrameInput.signal("playing",url:self.currentURL)
+                         self.resumeVLCWhenReady()
+                     case .paused:
+                         self.state = .paused
+@@ -476,11 +497,7 @@
+                         // If VLC fails async, try AVFoundation as fallback.
+                         if !self.engineFallbackAttempted, self.currentURL != nil {
+                             self.engineFallbackAttempted = true
+-                            self.state = .error(Self.enrichError(
+-                                "VLC 无法播放，尝试系统播放器…",
+-                                title: self.title,
+-                                url: self.currentURL
+-                            ))
++                            self.state = .opening
+                             await self.tryAVFoundationFallback()
+                         } else {
+                             self.state = .error(Self.enrichError(
+@@ -526,7 +543,6 @@
+
+         do {
+             try await openWithAVFoundation(url: url, resumeAt: savedTime, httpHeaders: nil)
+-            engineFallbackAttempted = false
+         } catch {
+             state = .error(Self.enrichError(
+                 "无法播放（\(error.localizedDescription)）",
+--- ScrubPreview.swift
++++ ScrubPreview.swift
+@@ -15,7 +15,7 @@
+
+     public init() {}
+
+-    public func request(url: URL, seconds: Double, duration: Double) {
++    public func request(url: URL, seconds: Double, duration: Double, input: FrameInput) {
+         guard seconds.isFinite, duration.isFinite, duration > 0,
+               !MediaFileTypes.audioExtensions.contains(url.pathExtension.lowercased()) else {
+             cancel()
+@@ -24,7 +24,7 @@
+         if source != url {
+             cancel()
+             source = url
+-            let decoder = AVAssetImageGenerator(asset: AVURLAsset(url: url))
++            let decoder = AVAssetImageGenerator(asset: input.asset)
+             decoder.appliesPreferredTrackTransform = true
+             decoder.maximumSize = CGSize(width: 384, height: 240)
+             decoder.requestedTimeToleranceBefore = .zero
+@@ -53,7 +53,7 @@
+                 if result == nil {
+                     // Containers such as MKV may only be supported by the VLC engine.
+                     self.generator = nil
+-                    result = await Self.vlcFrame(url, at: time)
++                    result = await Self.vlcFrame(try? input.media(), at: time)
+                 }
+                 guard !Task.isCancelled else { return }
+                 image = result
+@@ -75,8 +75,8 @@
+         loading = false
+     }
+
+-    private nonisolated static func vlcFrame(_ url: URL, at seconds: Double) async -> CGImage? {
+-        guard let media = try? Media(url: url),
++    private nonisolated static func vlcFrame(_ media: Media?, at seconds: Double) async -> CGImage? {
++        guard let media,
+               let data = try? await media.thumbnail(at: .seconds(seconds), width: 352, height: 0, timeout: .seconds(2)),
+               !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+         return CGImageSourceCreateImageAtIndex(source, 0, nil)

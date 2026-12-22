@@ -1,0 +1,92 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self';img-src 'self' data:;connect-src 'none';form-action 'none';base-uri 'none'">
+<title>Mora · Frame</title><link rel="stylesheet" href="catalog.css"><link rel="stylesheet" href="studio.css"></head>
+<body class="protected">
+<header><div class="logo">Frame <span>V2</span></div><span class="lab">隔离开发版</span>
+  <span class="caption" id="caption">资料副本 · 不含原片</span>
+  <div id="recovery" hidden>
+    <span id="recoverState" role="status"></span>
+    <button id="recoverPlay" disabled>继续播放</button>
+    <button id="recoverDismiss" class="icon" data-icon="close" aria-label="关闭续播提示" title="关闭续播提示"></button>
+  </div>
+  <button id="diskButton" data-icon="drive">磁盘管理</button>
+</header>
+<div id="shell">
+ <aside><div class="navtitle"><strong>片库</strong><button class="icon" id="collapse" aria-label="收起侧栏" title="收起侧栏" data-icon="sidebar"></button></div>
+ <nav id="tree" aria-label="按来源、位置或作品浏览"></nav></aside>
+ <main>
+ <div id="heading">
+   <button class="icon" id="expand" data-icon="sidebar" aria-label="展开侧栏" title="展开侧栏" hidden></button>
+   <div class="headline"><h1 id="title">全部媒体</h1><span id="count" role="status"></span></div>
+   <button class="icon" data-icon="eye" id="privacy" aria-pressed="true" title="切换封面模糊" aria-label="模糊封面"></button>
+   <input id="search" type="search" autocomplete="off" aria-label="搜索当前结果的标题、编号、作者或标签" placeholder="搜索标题、编号、作者、标签">
+   <button class="icon" id="refresh" data-icon="refresh" aria-label="刷新资料" title="刷新资料，不扫描文件"></button>
+ </div>
+ <div id="toolbar">
+    <div class="tagPicker">
+      <button id="tag" aria-label="按标签筛选，可多选" aria-controls="tagMenu" aria-expanded="false"><span id="tagLabel">全部标签</span><span data-icon="down"></span></button>
+      <div id="tagMenu" role="group" aria-label="匹配任一所选标签" hidden>
+        <div><span>匹配任一标签</span><button id="clearTags">清空</button></div>
+        <div id="tagChoices"></div>
+      </div>
+    </div>
+    <div class="resolutionPicker">
+      <button id="resolution" aria-haspopup="menu" aria-controls="resolutionMenu" aria-expanded="false" title="选择清晰度或展开画幅筛选"><span id="resolutionLabel">全部清晰度</span><span data-icon="down"></span></button>
+      <div id="resolutionMenu" role="menu" aria-label="按清晰度筛选" hidden></div>
+    </div>
+    <div class="seg" id="presence" aria-label="位置状态" role="group"><button data-presence="all" aria-pressed="true">全部</button><button data-presence="in">已接入</button><button data-presence="out">离线</button></div>
+    <div class="seg" id="layout" aria-label="视图" role="group"><button class="icon" aria-label="卡片视图" data-mode="grid" data-icon="grid" aria-pressed="true"></button><button class="icon" aria-label="列表视图" data-mode="list" data-icon="list"></button></div>
+ </div>
+ <div id="scroll"><div id="results" class="grid"></div><div id="empty" hidden></div></div>
+ <footer>
+    <span id="range"></span>
+    <select id="size" aria-label="每页条数"><option value="20">20 条 / 页</option><option value="50">50 条 / 页</option><option value="100">100 条 / 页</option></select>
+    <button id="prev" class="icon" data-icon="back" aria-label="上一页"></button>
+    <select id="page" aria-label="选择页码"></select>
+    <button id="next" class="icon" data-icon="forward" aria-label="下一页"></button>
+ </footer>
+ </main>
+</div>
+<div id="mediaMenu" role="menu" aria-label="媒体操作" hidden>
+ <button role="menuitem" data-item-action="reveal">在 Finder 中打开</button>
+ <button role="menuitem" data-item-action="details">详情</button>
+ <button role="menuitem" data-item-action="play">播放</button>
+ <button role="menuitem" data-item-action="resume">继续播放</button>
+ <button role="menuitem" data-item-action="append">加入播放列表</button>
+ <button role="menuitem" data-item-action="sequence">从这里连续播放</button>
+</div>
+<dialog id="disks" aria-labelledby="diskTitle">
+ <div class="dialogHead"><h2 id="diskTitle">磁盘管理</h2><button class="icon" data-close="disks" data-icon="close" aria-label="关闭"></button></div>
+ <p class="help" id="driveHelp">此窗口只管理独立副本。模拟断开不会弹出真实硬盘，接入时只读取已有档案。</p>
+ <div id="driveList"></div>
+ <div id="warnings" role="status"></div>
+ <div class="connectRow"><div><strong>外接磁盘 · 隔离副本</strong><small id="connectionText"></small></div><button id="plug" class="primary"></button></div>
+</dialog>
+<dialog id="detail" aria-labelledby="mediaTitle">
+  <div class="dialogHead"><span id="badge"></span><button data-close="detail" class="icon" data-icon="close" aria-label="关闭"></button></div>
+  <h2 id="mediaTitle" class="selectable"></h2>
+  <div id="large" hidden><img alt="视频封面" id="largeImage"><button type="button" data-icon="play" id="coverPlay" aria-label="播放原片" hidden></button></div>
+  <div id="playback" hidden>
+    <button id="play" class="primary">播放原片</button>
+    <button id="resume" hidden>继续播放</button>
+    <small id="playState" role="status"></small>
+  </div>
+  <div id="detailActions"><button id="edit" data-icon="pen">整理资料</button><button id="detailStar"></button></div>
+  <div id="locations"></div>
+  <dl id="facts" class="selectable"></dl>
+</dialog>
+<dialog id="editor" aria-labelledby="editTitle"><form id="editForm">
+ <div class="dialogHead"><h2 id="editTitle">整理资料</h2><button type="button" data-close="editor" data-icon="close" class="icon" aria-label="关闭"></button></div>
+ <label>展示标题<input id="editName" maxlength="500"></label>
+ <label>作品或合集<input id="editWork" maxlength="500" list="knownWorks"></label><datalist id="knownWorks"></datalist>
+ <label>标签<input id="editTags" maxlength="500" placeholder="多个标签用逗号分开"></label>
+ <label>补充来源链接<input id="editLink" type="url" maxlength="1024" placeholder="X 原帖、YouTube 视频或永久网页地址"></label>
+ <label>来源署名或频道<input id="editCredit" maxlength="120" placeholder="可选，X 作者从原帖地址识别"></label>
+ <p class="help">仅写入开发库，不访问网站。清空链接可移除手动补充的来源，保留原始下载资料。</p>
+ <p id="editIssue" role="alert"></p>
+ <button class="primary" id="save" type="submit">保存到副本</button>
+</form></dialog>
+<div id="toast" hidden role="status"></div>
+<script src="duplicates.js"></script><script src="sources.js"></script><script src="workbench.js"></script><script src="studio.js"></script><script src="quality.js"></script><script src="catalog.js"></script><script src="mora.js"></script>
+</body></html>

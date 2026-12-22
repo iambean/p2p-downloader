@@ -1,0 +1,6 @@
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (literal "/dev/null"))
+(deny file-read* (subpath (param "DATABASE")) (subpath (param "P2P")) (subpath (param "PREFS")) (subpath (param "SEED")))

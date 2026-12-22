@@ -1,16 +1,21 @@
 import AppKit
 
-let image = NSImage(size: NSSize(width: 1024, height: 1024))
-image.lockFocus()
-let rect = NSRect(x: 88, y: 88, width: 848, height: 848)
-let background = NSBezierPath(roundedRect: rect, xRadius: 190, yRadius: 190)
-NSColor(srgbRed: 0.153, green: 0.129, blue: 0.173, alpha: 1).setFill()
-background.fill()
-let glyph = "M" as NSString
-let font = NSFont(name: "Baskerville-BoldItalic", size: 640) ?? NSFont.systemFont(ofSize: 640, weight: .semibold)
-let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(srgbRed: 0.945, green: 0.631, blue: 0.533, alpha: 1)]
-let size = glyph.size(withAttributes: attributes)
-glyph.draw(at: NSPoint(x: (1024 - size.width) / 2 - 12, y: (1024 - size.height) / 2 + 8), withAttributes: attributes)
-image.unlockFocus()
-let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
-try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+let size = NSSize(width:1024,height:1024)
+let img = NSImage(size:size)
+let ink = NSColor(srgbRed:0.13,green:0.10,blue:0.14,alpha:1)
+let red = NSColor(srgbRed:0.97,green:0.55,blue:0.51,alpha:1)
+img.lockFocus()
+let box = NSBezierPath(roundedRect:NSRect(x:82,y:82,width:860,height:860),xRadius:192,yRadius:192)
+NSGradient(starting:NSColor(srgbRed:0.33,green:0.20,blue:0.25,alpha:1),ending:ink)!.draw(in:box,angle:-65)
+box.addClip()
+let wave=NSBezierPath()
+wave.move(to:NSPoint(x:40,y:279))
+wave.curve(to:NSPoint(x:972,y:270),controlPoint1:NSPoint(x:389,y:136),controlPoint2:NSPoint(x:648,y:480))
+wave.curve(to:NSPoint(x:40,y:279),controlPoint1:NSPoint(x:645,y:341),controlPoint2:NSPoint(x:336,y:73))
+wave.close()
+NSGradient(starting:red,ending:NSColor(srgbRed:0.58,green:0.13,blue:0.14,alpha:1))!.draw(in:wave,angle:10)
+let text = NSAttributedString(string:"M",attributes:[.font:NSFont(name:"Baskerville-Italic",size:630) ?? NSFont.systemFont(ofSize:580),.foregroundColor:NSColor(srgbRed:0.995,green:0.937,blue:0.854,alpha:1)])
+text.draw(at:NSPoint(x:(1024-text.size().width)/2-10,y:206))
+img.unlockFocus()
+let data = NSBitmapImageRep(data:img.tiffRepresentation!)!.representation(using:.png,properties:[:])!
+try data.write(to:URL(fileURLWithPath:CommandLine.arguments[1]))

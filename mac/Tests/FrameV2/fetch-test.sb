@@ -1,0 +1,8 @@
+(version 1)
+(allow default)
+(deny file-read* (subpath (param "HOMEBASE")) (subpath "/Volumes") (subpath "/Applications/Mora.app"))
+(allow file-read* (subpath (param "STATE")) (subpath (param "RES")))
+(deny file-write*)
+(allow file-write* (subpath (param "STATE")) (literal "/dev/null"))
+(deny file-write* (subpath (param "RES")))
+(deny file-write* (subpath (string-append (param "STATE") "/v1")) (literal (string-append (param "STATE") "/migration.json")))

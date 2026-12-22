@@ -17,8 +17,9 @@ import time
 import urllib.request
 
 import engine
+import frame_archive
 
-VERSION = '0.5.1'
+VERSION = '0.6.5'
 SERVER_LIST = 'https://upd.emule-security.org/server.met'
 
 
@@ -103,11 +104,17 @@ def download(state, args):
         engine.emit({'status': 'dry_run', **item, 'output': args.output,
                      'state_dir': str(state), 'network_started': False})
         return
-    if item['backend'] == 'aria2':
+    if item['backend'] != 'amule':
         if args.queue_only:
             raise ValueError('--queue-only 仅适用于已运行的 ed2k 实例。')
-        engine.require('aria2c')
-        engine.download(state, item, args.output)
+        result = engine.download(state, item, args.output)
+        if item['backend'] == 'aria2':
+            if isinstance(result, dict) and result.get('completed_files'):
+                archive_task = {'backend': 'bt', 'id': item['id'], 'source': item.get('source'),
+                                'name': item.get('name'), 'status': 'complete',
+                                'completedFiles': result['completed_files']}
+                archive = frame_archive.archive_task_files(archive_task, state)
+                engine.emit({'status': 'frame_archive', 'frameArchive': archive})
         return
     engine.require('amuled')
     engine.require('amulecmd')
@@ -128,10 +135,15 @@ def download(state, args):
             if available < item['size'] + 256 * 1024 * 1024:
                 raise RuntimeError(f'磁盘空间不足：文件 {item["size"]} 字节，可用 {available} 字节，另保留 256 MiB。')
         engine.download(state, item, None)
+        frame_archive.register_intent(state, {
+            'backend': 'ed2k', 'id': item['id'], 'source': item.get('source'),
+            'name': item.get('name'), 'directory': str(incoming), 'status': 'waiting',
+        })
+        frame_archive.ensure_monitor_started(state)
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog='p2p', description='文件下载工具：HTTP/HTTPS、ed2k、磁力链接、torrent。')
+    parser = argparse.ArgumentParser(prog='p2p', description='文件下载工具：X 帖子视频、YouTube 视频、HTTP/HTTPS 文件、ed2k、磁力链接、torrent。')
     parser.add_argument('--version', action='version', version='p2p ' + VERSION)
     parser.add_argument('--state-dir', type=Path, default=engine.DEFAULT_STATE, help='独立状态目录（默认 ~/.local/share/p2p-downloader）')
     parser.add_argument('--json', action='store_true', help='结构化 JSON 输出（全局参数，放在子命令前）')
@@ -139,8 +151,8 @@ def build_parser():
     sub.add_parser('doctor', help='检查后端和配置，不启动下载')
     inspect = sub.add_parser('inspect', help='仅解析链接或本地种子路径')
     inspect.add_argument('source')
-    install = sub.add_parser('install-backend', help='安装 aMule 或 aria2 下载后端')
-    install.add_argument('backend', choices=['amule', 'aria2'])
+    install = sub.add_parser('install-backend', help='安装指定下载后端')
+    install.add_argument('backend', choices=['amule', 'aria2', 'youtube'])
     init = sub.add_parser('init', help='创建 ed2k 独立配置，不连接网络')
     init.add_argument('-o', '--output', help='完成文件目录')
     init.add_argument('--ec-port', type=int, default=14712)
@@ -159,7 +171,7 @@ def build_parser():
         action.add_argument('hash', help='32 位文件哈希（由 p2p list 获得）')
     logs = sub.add_parser('logs', help='查看 ed2k 日志末尾；BT 日志见任务目录')
     logs.add_argument('--tail', type=int, default=40)
-    dl = sub.add_parser('download', aliases=['dl'], help='自动选择后端；HTTP/HTTPS 和 ed2k 后台排队，BT 前台显示进度')
+    dl = sub.add_parser('download', aliases=['dl'], help='自动选择后端；X、YouTube、HTTP/HTTPS 和 ed2k 后台排队，BT 前台显示进度')
     dl.add_argument('source', help='完整链接或本地 .torrent 路径，必须加 shell 引号')
     dl.add_argument('-o', '--output', help='下载目录；已有 ed2k 实例须与 IncomingDir 一致')
     dl.add_argument('--dry-run', action='store_true', help='只展示计划，不创建目录、不启动网络')
@@ -170,7 +182,7 @@ def build_parser():
 def run(args):
     state = args.state_dir.expanduser().resolve()
     if args.command == 'doctor':
-        engine.emit({'version': VERSION, 'binaries': {name: engine.binary(name) for name in ('amuled', 'amulecmd', 'aria2c')},
+        engine.emit({'version': VERSION, 'binaries': {name: engine.binary(name) for name in ('amuled', 'amulecmd', 'aria2c', 'yt-dlp', 'ffmpeg', 'deno')},
                      'state_dir': str(state), 'amule_configured': (state / 'amule/config/amule.conf').exists()})
     elif args.command == 'inspect':
         engine.emit(engine.classify(args.source))
@@ -178,6 +190,14 @@ def run(args):
         if args.backend == 'amule':
             import install_amule
             install_amule.main()
+        elif args.backend == 'youtube':
+            missing = [name for name in ('yt-dlp', 'ffmpeg', 'deno') if not engine.binary(name)]
+            if not missing:
+                engine.emit({'status': 'already_installed', 'path': engine.binary('yt-dlp')})
+            elif sys.platform == 'darwin' and shutil.which('brew'):
+                subprocess.run(['brew', 'install', *missing], check=True)
+            else:
+                raise RuntimeError('请先安装 ' + '、'.join(missing) + '，再运行 p2p doctor。')
         elif engine.binary('aria2c'):
             engine.emit({'status': 'already_installed', 'path': engine.binary('aria2c')})
         elif sys.platform == 'darwin' and shutil.which('brew'):
@@ -204,7 +224,16 @@ def run(args):
         if args.interval < 1:
             raise ValueError('--interval 不能小于 1 秒。')
         while True:
-            engine.emit({'output': engine.ec(state, 'status'), 'queue': engine.ec(state, 'show dl')})
+            status_payload = {'output': engine.ec(state, 'status'), 'queue': engine.ec(state, 'show dl')}
+            try:
+                import gui_bridge
+                bridge_snapshot = gui_bridge.snapshot(state)
+                status_payload['tasks'] = bridge_snapshot.get('tasks', [])
+            except (OSError, RuntimeError, ValueError):
+                # The legacy eD2k status command remains usable without the
+                # optional multi-backend bridge or a configured Frame adapter.
+                pass
+            engine.emit(status_payload)
             if not args.watch:
                 break
             time.sleep(args.interval)

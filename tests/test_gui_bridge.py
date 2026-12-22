@@ -17,6 +17,8 @@ import gui_bridge as bridge
 HASH = '0123456789abcdef0123456789abcdef'
 
 
+from tests.frame_fixture import isolate_frame as setUpModule
+
 class GUIBridgeTests(unittest.TestCase):
     def test_stopped_engines_are_normal_states_without_error_details(self):
         with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved, contextlib.redirect_stdout(io.StringIO()):
@@ -130,27 +132,73 @@ class GUIBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'example.txt'
             text = f'> {HASH}\t{path}\n'
-            self.assertEqual(bridge.parse_shared(text, set()), [])
+            missing, = bridge.parse_shared(text, set())
+            self.assertEqual(missing['status'], 'complete')
+            self.assertEqual(missing['path'], str(path))
             path.write_text('public test fixture')
             self.assertEqual(bridge.parse_shared(text, {HASH}), [])
             item, = bridge.parse_shared(text, set())
             self.assertEqual(item['status'], 'complete')
             self.assertEqual(item['size'], path.stat().st_size)
 
-    def test_magnet_metadata_is_not_payload_completion(self):
+    def test_magnet_metadata_keeps_engine_completion_as_history(self):
         self.assertIsNone(bridge.bt_task({'followedBy': ['0123456789abcdef'], 'status': 'complete'}))
         item = bridge.bt_task({'gid': '0123456789abcdef', 'status': 'complete', 'files': []})
-        self.assertEqual(item['status'], 'unavailable')
+        self.assertEqual(item['status'], 'complete')
 
-    def test_bt_missing_or_wrong_sized_file_not_complete(self):
+    def test_download_addresses_for_http_and_torrent_tasks(self):
+        gid = '0123456789abcdef'
+        http_url = 'https://example.test/download.mp4'
+        http = bridge.bt_task({'gid': gid}, {'source': http_url})
+        self.assertEqual(http['downloadAddress'], http_url)
+        torrent = bridge.bt_task({'gid': gid, 'infoHash': 'A' * 40})
+        self.assertEqual(torrent['downloadAddress'], 'magnet:?xt=urn:btih:' + 'a' * 40)
+
+    def test_bt_missing_or_wrong_sized_file_stays_complete_until_explicit_reveal(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'file.txt'
             value = {'gid': '0123456789abcdef', 'status': 'complete', 'files': [{'path': str(path), 'length': '4'}]}
-            self.assertEqual(bridge.bt_task(value)['status'], 'unavailable')
+            self.assertEqual(bridge.bt_task(value)['status'], 'complete')
             path.write_bytes(b'abc')
-            self.assertEqual(bridge.bt_task(value)['status'], 'unavailable')
+            self.assertEqual(bridge.bt_task(value)['status'], 'complete')
             path.write_bytes(b'abcd')
             self.assertEqual(bridge.bt_task(value)['status'], 'complete')
+
+    def test_reveal_youtube_completed_file_checks_only_when_requested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / 'state'
+            identifier = 'a' * 64
+            job = state / 'gui/youtube' / identifier
+            job.mkdir(parents=True)
+            output = Path(tmp) / 'episode.mp4'
+            output.write_bytes(b'video')
+            record = dict(id=identifier, backend='youtube', status='complete',
+                          path=str(output), directory=str(output.parent),
+                          fileIdentity=[output.stat().st_dev, output.stat().st_ino,
+                                        output.stat().st_size, output.stat().st_mtime_ns])
+            job.joinpath('task.json').write_text(json.dumps(record))
+            self.assertEqual(bridge.handle(state, {'action': 'snapshot'})['tasks'][0]['status'], 'complete')
+            self.assertEqual(bridge.handle(state, {'action': 'revealTask', 'backend': 'youtube', 'id': identifier})['revealPath'], str(output))
+            output.unlink()
+            with self.assertRaisesRegex(RuntimeError, '找不到原记录中的路径'):
+                bridge.handle(state, {'action': 'revealTask', 'backend': 'youtube', 'id': identifier})
+
+    def test_reveal_youtube_reports_replaced_completed_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / 'state'
+            identifier = 'b' * 64
+            job = state / 'gui/youtube' / identifier
+            job.mkdir(parents=True)
+            output = Path(tmp) / 'episode.mp4'
+            output.write_bytes(b'old')
+            identity = [output.stat().st_dev, output.stat().st_ino,
+                        output.stat().st_size, output.stat().st_mtime_ns]
+            job.joinpath('task.json').write_text(json.dumps(dict(
+                id=identifier, backend='youtube', status='complete', path=str(output),
+                directory=str(output.parent), fileIdentity=identity)))
+            output.write_bytes(b'new content')
+            with self.assertRaisesRegex(RuntimeError, '已被移动或替换'):
+                bridge.handle(state, {'action': 'revealTask', 'backend': 'youtube', 'id': identifier})
 
     def test_fresh_snapshot_never_starts_clients_or_writes_state(self):
         with tempfile.TemporaryDirectory() as tmp:

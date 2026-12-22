@@ -40,6 +40,9 @@ def bencode(value):
 
 
 def main():
+    import os
+    from frame_fixture import environment as frame_environment
+    os.environ.update(frame_environment())
     root = Path(tempfile.mkdtemp(prefix='p2p-gui-integration-'))
     engine.emit = lambda _: None
     engine.setup_ed2k(root, str(root / 'incoming'), port())

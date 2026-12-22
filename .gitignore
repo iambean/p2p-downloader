@@ -13,3 +13,5 @@ mac/dist/
 *.key
 release-secrets/
 downloads/
+
+mac/build-*-support/

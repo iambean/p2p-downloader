@@ -13,9 +13,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli
 
 LINK = 'ed2k://|file|fixture.txt|25|0123456789abcdef0123456789abcdef|/'
+VIDEO = 'https://youtu.be/jNQXAC9IVRw?si=share'
 
 
 class CLITests(unittest.TestCase):
+    def test_youtube_dry_run_identifies_a_single_video_without_dependencies(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as output:
+            state = Path(tmp) / 'state'
+            with patch('cli.engine.require', side_effect=AssertionError('backend')):
+                self.assertEqual(cli.main(['--state-dir', str(state), '--json', 'dl', '--dry-run', VIDEO]), 0)
+            plan = json.loads(output.getvalue())
+            self.assertEqual(plan['protocol'], 'youtube')
+            self.assertEqual(plan['source'], 'https://www.youtube.com/watch?v=jNQXAC9IVRw')
+            self.assertFalse(plan['network_started'])
+            self.assertFalse(state.exists())
+
+    def test_youtube_download_submits_to_app_queue_with_selected_directory(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            state = Path(tmp).resolve() / 'state'
+            output = str(state.parent / 'videos')
+            with patch('gui_bridge.handle', return_value={'message': 'queued'}) as handle, patch('cli.engine.require') as p2p_binary:
+                self.assertEqual(cli.main(['--state-dir', str(state), 'dl', VIDEO, '-o', output]), 0)
+                handle.assert_called_once_with(state, {'action': 'add', 'source': 'https://www.youtube.com/watch?v=jNQXAC9IVRw', 'output': output})
+                p2p_binary.assert_not_called()
+
     def test_dry_run_has_no_state_or_network_side_effect(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as output:
             state = Path(tmp) / 'state'
