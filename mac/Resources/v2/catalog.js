@@ -66,6 +66,11 @@ function group(key,title,parent='',order=0){
 }
 function add(key,title,r,parent='',order=0){group(key,title,parent,order).ids.add(r.id)}
 function currentBucket(){return buckets.get(view.scope)}
+function driveHint(d){
+ const prefix=d.status==='catalogued'?'登记盘名':d.status==='connected'?'访达盘名':'上次盘名';
+ return [d.title,d.systemName&&d.kind!=='local'?prefix+' '+d.systemName:'',nameMap[d.status],
+         d.codeState==='reserved'?'盘号已预留':d.codeState==='conflict'?'请在片源管理中解决盘号冲突':''].filter(Boolean).join(' · ')
+}
 function rebuild(){
  items=new Map(db.items.map(r=>[r.id,r]));drives=new Map(db.drives.map(d=>[d.id,d]));
  buckets=new Map();
@@ -104,7 +109,7 @@ function rebuild(){
    }
    if(r.tags.some(x=>x.toUpperCase()==='BBC')&&r.tags.includes('纪录片'))add('smart-bbc','BBC 纪录片',r,'works',-1);
    r.search=[r.name,r.original,r.work,r.series,...(r.serials||[]).flatMap(id=>[id,id.replace('-','')]),...r.tags,...r.sources.flatMap(o=>[o.label,o.name,o.handle,o.page,...(o.lists||[]).map(x=>x.title)]),
-     ...r.places.flatMap(p=>[p.relative,drives.get(p.volume)?.title])].filter(Boolean).join(' ').toLowerCase()
+     ...r.places.flatMap(p=>[p.relative,drives.get(p.volume)?.title,drives.get(p.volume)?.systemName])].filter(Boolean).join(' ').toLowerCase()
  }
  if(client){
    const available=group('availableNow','当前可播放'),history=group('oldItems','旧库记录');
@@ -118,7 +123,7 @@ function rebuild(){
  if(db.studio)StudioUI.categories();
  for(const r of db.candidates){
    const c={...r,id:'inbox:'+r.id,candidate:true,name:r.title,places:[{volume:r.volume,relative:r.relative,bytes:r.bytes,status:drives.get(r.volume)?.status||'offline'}],tags:[],sources:[],
-     search:[r.title,r.relative,drives.get(r.volume)?.title].join(' ').toLowerCase()};
+     search:[r.title,r.relative,drives.get(r.volume)?.title,drives.get(r.volume)?.systemName].join(' ').toLowerCase()};
    items.set(c.id,c);if(db.studio?.personal||db.workspace)add('past','历史候选',c);else add('inbox','待收录',c)
  }
  if(!buckets.has(view.scope))view.scope='all';
@@ -164,13 +169,16 @@ function drawTree(){
  function tree(parent,level=0){
    const rows=childMap.get(parent)||[];
    if(parent!=='sources')rows.sort((a,b)=>a.order-b.order||sort.compare(a.title,b.title));
-   if(parent==='drives')rows.sort((a,b)=>Number(drives.get(b.key.slice(4))?.kind==='local')-Number(drives.get(a.key.slice(4))?.kind==='local'));
+   if(parent==='drives')rows.sort((a,b)=>{
+     const first=drives.get(a.key.slice(4)),second=drives.get(b.key.slice(4));
+     return Number(second?.kind==='local')-Number(first?.kind==='local')||sort.compare(first?.code||a.title,second?.code||b.title)
+   });
    for(const g of rows){
      if(g.parent==='drives'){
        if(!g.ids.size)continue;
        const d=drives.get(g.key.slice(4));
        const attr=view.disk===d.id?' aria-current="page"':'';
-       html+='<button class="'+tone(d.status)+'" data-volume="'+esc(d.id)+'"'+attr+' title="'+esc(d.title+' · '+nameMap[d.status])+'">'+dot(d.status)+'<span class="label">'+esc(d.title)+'</span><span class="num">'+g.ids.size+'</span></button>';
+       html+='<button class="'+tone(d.status)+'" data-volume="'+esc(d.id)+'"'+attr+' title="'+esc(driveHint(d))+'">'+dot(d.status)+'<span class="label">'+esc(d.title)+'</span><span class="num">'+g.ids.size+'</span></button>';
        continue
      }
      if(g.parent==='sources'&&g.key==='other'&&!g.ids.size)continue;
@@ -306,12 +314,13 @@ function card(r){
  if(r.cloud)return StudioUI.cloudCard(r);
  const p=firstPlace(r),count=r.places.length,canPlay=!!livePlace(r);
  const title=esc(r.name),key=esc(r.id);
- const detail=[r.sources[0]?.label||r.work||r.series||drives.get(p.volume)?.title,r.candidate?(r.decision==='suggested'?'已有建议':'待人工核对'):size(p.bytes)].filter(Boolean);
+ const drive=drives.get(p.volume),badge=count>1?count+' 处位置':drive?.codeState==='conflict'?'盘号冲突':drive?.code||drive?.title;
+ const detail=[r.sources[0]?.label||r.work||r.series||(drive?.code?drive.alias:drive?.title),r.candidate?(r.decision==='suggested'?'已有建议':'待人工核对'):size(p.bytes)].filter(Boolean);
  if(r.episode)detail.push('第 '+r.episode+' 集');if(r.part)detail.push(r.part);
  if(currentBucket().parent==='yt-lists'&&playlistIndex(r)!==Number.MAX_SAFE_INTEGER)detail.unshift('列表第 '+playlistIndex(r)+' 项');
  const caption=esc(detail.join(' · '));
  return '<article class="card '+tone(p.status)+'" data-item="'+key+'">'+thumb(r,canPlay)+'<div class="info"><h3 title="'+title+'">'+title+'</h3><small title="'+caption+'">'+caption+'</small></div>'+
- '<div class="meta">'+dot(p.status)+'<span class="state">'+(r.legacy?'待迁移':nameMap[p.status])+'</span><span class="badge trim">'+esc(count>1?count+' 处位置':drives.get(p.volume)?.title)+'</span>'+
+ '<div class="meta">'+dot(p.status)+'<span class="state">'+(r.legacy?'待迁移':nameMap[p.status])+'</span><span class="badge trim" title="'+esc(count===1&&drive?driveHint(drive):badge)+'">'+esc(badge)+'</span>'+
  (canPlay?'<button class="icon more" title="查看详情" data-detail="'+key+'" aria-label="查看详情 '+title+'">'+icon('info')+'</button>':'')+
  (r.candidate?'':'<button class="icon star" data-star="'+key+'" aria-label="'+(r.favorite?'取消收藏':'收藏')+'" aria-pressed="'+!!r.favorite+'">'+icon('star')+'</button>')+
  '</div><button class="hit" aria-label="'+(canPlay?'播放 ':'查看详情 ')+title+'" '+(canPlay?'draggable="true" data-play':'data-detail')+'="'+key+'"></button></article>'
@@ -444,7 +453,8 @@ function placeRows(r){
  by('locations').innerHTML=r.places.map(p=>{
    const d=drives.get(p.volume),name=d?.title||'磁盘';
    const status=r.legacy?'待接盘迁移':r.places.length>1&&p.status==='offline'?'离线待核验':nameMap[p.status];
-   return '<div class="location '+tone(p.status)+'">'+dot(p.status)+'<div><strong>'+esc(name)+'</strong><small>'+esc(p.relative)+'</small></div><b>'+esc(status)+'</b></div>'
+   const system=d?.systemName&&d.codeState?'<small>'+esc((d.status==='connected'?'访达盘名':d.status==='catalogued'?'登记盘名':'上次盘名')+' '+d.systemName)+'</small>':''
+   return '<div class="location '+tone(p.status)+'">'+dot(p.status)+'<div><strong>'+esc(name)+'</strong>'+system+'<small>'+esc(p.relative)+'</small></div><b>'+esc(status)+'</b></div>'
  }).join('')
 }
 function facts(r){

@@ -36,7 +36,7 @@ function setupWorkbench({button,box,show,perform,confirmAction,explain,reload}){
    by('restoreSelected').hidden=true
    show('recoverBox')
    if(window.moraNativeSources){
-      by('recoveryPending').textContent='在「扫描入库」中选择目录，选择「只读接入已有档案」即可恢复档案与已同步的收藏和分类。'
+      by('recoveryPending').textContent='在「扫描入库」中选择目录，选择「只读接入已有档案」即可读取随盘保存的盘号、别名和档案，以及已同步的收藏和分类。'
       return
    }
    const info=await rpc('recoveryPreview')
@@ -51,6 +51,12 @@ function setupWorkbench({button,box,show,perform,confirmAction,explain,reload}){
    try{
      const r=await rpc('rehearseRecovery',{slots})
      result.innerHTML='<strong>恢复预演完成</strong><div class="wbStats">'+[['完整条目',r.items],['仅清单',r.stubs],['封面',r.fullCovers],['收藏',r.favorites],['分类与合集',r.groups],['成员关系',r.memberships]].map(([k,v])=>'<span>'+k+' '+v+'</span>').join('')+'</div><p class="help">历史候选 '+r.candidates+'　旧键 '+r.legacyKeys+'　冲突 '+r.conflicts+'　进度 '+r.progress+'</p>'
+     if(r.driveCodes?.length){
+       const ids=document.createElement('p')
+       ids.className='help'
+       ids.textContent='已恢复盘号　'+r.driveCodes.join('、')
+       result.append(ids)
+     }
    }catch(e){result.textContent=explain(e)}finally{by('tryRecovery').disabled=false}
  })
  by('restoreSelected').onclick=()=>perform(async()=>{

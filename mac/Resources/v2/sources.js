@@ -1,5 +1,5 @@
 'use strict';
-// Keep navigation and source actions in the same window. Only the isolated V2 target uses this layout.
+// Storage management for the embedded Frame V2 library.
 const SourceBrowser=(()=>{
  let active='scan'
  const panel=()=>by('sourcesPanel')
@@ -39,7 +39,7 @@ const SourceBrowser=(()=>{
     sections.scan.append(links)
     sections.disks.innerHTML='<p class="help">点击盘名查看已收录内容。模拟断开会保留资料和收藏。</p>'
     sections.disks.append(by('sourceRows'))
-    sections.manage.innerHTML='<h3>跨盘收藏与分类</h3><p class="help">参与同步的盘只共享收藏、分类、成员标题和位置提示。各盘保留自己的完整资料。</p>'
+    sections.manage.innerHTML='<h3>跨盘收藏与分类</h3><p class="help">参与同步的盘会共享盘号、别名、收藏、分类、成员标题和位置提示。各盘保留自己的完整资料。</p>'
     sections.manage.append(by('syncStatus'),by('conflictBox'),other)
     sections.manage.insertAdjacentHTML('beforeend','<h3>换机与恢复</h3><p class="help">使用已接入的档案在临时目录中重建，核对条目、封面、收藏与分类。当前目录不受影响。</p>')
     sections.manage.append(by('recoverLibrary'))
@@ -56,7 +56,7 @@ const SourceBrowser=(()=>{
     by('addSource').onclick=()=>{by('diskButton').click();go('scan')}
     if(window.moraNativeSources){
         description.textContent='通过系统选择器登记范围。接回已登记的磁盘后自动核对，不扫描其他目录。'
-        sections.disks.querySelector('.help').textContent='点盘名查看已收录内容。断开磁盘后保留资料和收藏。'
+        sections.disks.querySelector('.help').textContent='点盘号查看已收录内容。盘号随盘保存，修改访达盘名不会改变盘号。可在「管理」中设置别名。'
         links.hidden=true
         by('firstDemo').hidden=true
         by('startHere').querySelector('p').textContent='选择要收录的目录。也可由 Fetch 自动交付下载成品。'
@@ -66,14 +66,62 @@ const SourceBrowser=(()=>{
     }
     go(active)
  }
+ function editProfile(d,explain){
+    const conflict=d.codeState==='conflict'
+    const dialog=document.createElement('dialog')
+    dialog.className='stBox'
+    dialog.id='driveProfile'
+    dialog.setAttribute('aria-labelledby','driveHeading')
+    dialog.innerHTML='<form><div class="dialogHead"><h2 id="driveHeading"></h2></div>'+
+      '<p class="help" id="driveHint"></p><label for="driveAlias">Mora 别名</label>'+
+      '<input id="driveAlias" maxlength="32" autocomplete="off" placeholder="可选，例如 主库" aria-describedby="driveHint">'+
+      '<div id="driveError" role="alert"></div><div class="stActions"><button type="button" data-dismiss>取消</button>'+
+      '<button type="submit" class="primary" id="driveSave"></button></div></form>'
+    document.body.append(dialog)
+    by('driveHeading').textContent=conflict?'确认变更重复盘号':d.code+' · 设置别名'
+    by('driveHint').textContent=(conflict?d.code+' 已被另一块盘使用。确认将「'+d.systemName+'」的盘号改为 '+d.proposedCode+'，原盘保持不变。':
+      '访达盘名「'+d.systemName+'」保持不变。清空别名后仅显示盘号。')+
+      (d.joined?'修改会同步到其他参与盘。':'修改会保存在这块盘上。')
+    const field=by('driveAlias'),submit=by('driveSave'),error=by('driveError')
+    field.value=d.alias||''
+    submit.textContent=conflict?'改用 '+d.proposedCode:'保存'
+    dialog.onclose=()=>dialog.remove()
+    dialog.querySelector('form').onsubmit=async e=>{
+      e.preventDefault()
+      if(submit.disabled)return
+      submit.disabled=true
+      const params={action:'driveProfile',slot:d.slot,volume:d.volume,token:d.profileToken,alias:field.value}
+      if(conflict)Object.assign(params,{confirm:true,proposedCode:d.proposedCode})
+      try{
+        const data=await rpc('device',params)
+        dialog.close()
+        apply(data)
+      }catch(err){
+        error.textContent=explain(err)
+        submit.disabled=false
+      }
+    }
+    dialog.showModal()
+    field.select()
+ }
  function row(d,title,actions,btn){
     const count=d.volume?buckets.get(rowKey('vol',d.volume))?.ids.size||0:0
     const labels=[title]
     if(d.slot.startsWith('History')&&!d.attachedSource)labels.push('资料副本')
     if(d.volume)labels.push(count+' 项',d.joined?'同步收藏和分类':'独立存储')
+    const conflict=d.codeState==='conflict'
+    if(d.writable&&['saved','conflict'].includes(d.codeState))
+      actions=btn('driveProfile',conflict?'解决盘号冲突…':'设置别名…')+actions
+    const info=[]
+    if(d.systemName)info.push((!d.codeState?'本机目录':d.state==='catalogued'?'登记盘名':d.state==='connected'?'访达盘名':'上次盘名')+' '+d.systemName)
+    if(d.codeState==='reserved')info.push('盘号已预留，待接入可写磁盘')
+    if(d.codeState==='pending')info.push('盘号暂未写入，下次连接时重试')
+    if(d.codeState==='invalid')info.push('盘号资料异常，已保留原文件')
+    if(conflict)info.push(d.code+' 重复，'+(d.writable?'请在「管理」中确认新盘号':'需连接并取得写入权限后处理'))
     const scopes=d.scopes.map(scope=>btn('again','重扫 '+esc(scope||'整盘'),'data-scope="'+esc(scope)+'" '+(d.writable?'':'disabled'))).join('')
     return '<div class="stDevice"><div class="stActions"><span class="sourceDot '+(d.state==='connected'?'live':'')+'"></span>'+
      '<div class="sourceName">'+(count?btn('browse',esc(d.label)):'<strong>'+esc(d.label)+'</strong>')+
+     (info.length?'<small class="volumeName" title="'+esc(info.join(' · '))+'">'+esc(info.join(' · '))+'</small>':'')+
      '<small>'+esc(labels.join(' · '))+'</small></div>'+
      (!['offline','catalogued'].includes(d.state)&&!d.readOnly&&!d.foreign?btn('select','选目录'):'')+
      (actions?'<details class="sourceMore" data-key="'+esc(d.slot)+'"><summary aria-label="管理 '+esc(d.label)+'">管理</summary><div>'+actions+'</div></details>':'')+'</div>'+
@@ -92,5 +140,5 @@ const SourceBrowser=(()=>{
       if(!by('taskMessage').textContent.startsWith('上次'))by('taskMessage').prepend('上次任务已保留。')
     }
  }
- return {mount,row,go,update}
+ return {mount,row,go,update,editProfile}
 })()

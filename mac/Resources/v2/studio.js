@@ -3,6 +3,7 @@ const StudioUI=(()=>{
  let ready=false, processing=false, selectedGroup='',chosen=new Set(), versions=new Map(), choices=new Map()
  const errMap={'invented-code':'原始资料没有该编号，未采用模型给出的编号。','ambiguous-code':'多处来源的作品编号不一致，请核对原文。','title-code-conflict':'标题编号与作品来源不一致，请核对后再保存。','missing-original':'缺少可验证的原文，请核对来源。','bad-translation':'请填写可用的中文译名。','filename-exists':'该文件已存在，未覆盖，请更换文件名','needs-original':'当前只有封面，深度整理需要已连接磁盘内的原片','insufficient-space':'磁盘空间不足','archive-failed':'下载成功但未收录，检查文件及盘权限后可单独重试','invalid-transfer':'请核对直链、文件扩展名及来源页面','https-required':'只接受 HTTPS 直链或本机测试地址','different-host':'下载跳转到其他主机，已停止','transfer-error':'下载未完成，请检查网络和文件权限','invalid-selection':'档案已变化或尚未选择，请重新检查','library-copy-only':'原片只读，本操作未开放','no-poster':'这条记录没有可供本机分析的缓存封面','hard-link':'硬链接超出单文件授权范围','no-video':'未发现有效视频流','invalid-media':'无法解析视频容器','unsupported-file':'暂不支持这种格式','inaccessible':'文件无权读取或尚未完成','scan-changed':'扫描范围已变化，请重新扫描','read-error':'文件读取失败','removed-delivery':'已移除此成品，可通过主动重扫重新收录','asr-unavailable':'本机语音模型未就绪，未提交任何画面或声音。可改选 L3','vision-unverified':'图像能力未验证，请勾选图像检测并重新启用','source-conflict':'内容与原始记录不同，已保留原登记','foreign-volume':'已有档案，请先只读接入，再决定是否接管写入','content-changed':'文件内容已变化，请恢复原件或移除登记后另行收录','duplicate-volume':'已有相同编号的盘，已拒绝重复接入','ai-disabled':'请先启用整理服务','consent':'授权无效或输入有变化，请重新预览','provider-failed':'服务不可用或模型检查失败，已停止调用','budget':'请调整预算','invalid-budget':'请提高本次调用次数上限','ai-busy':'请先结束上个任务','no-writable-volume':'请先连接可写的参与盘','unknown-item':'该条目暂不可用','not-found':'未找到资料','read-only':'目标盘只读，未写入','offline':'目标盘离线','outside-sandbox':'只能选择隔离片源目录','has-children':'请先处理子分类','target-changed':'文件已变化，请重新核对','invalid-folder':'未找到该目录','invalid-category':'请填写分类名称','busy':'已有扫描任务运行中','invalid-source':'来源链接无效','authorization-required':'需要明确授权','conflict':'该条目存在同步冲突','manual-conflict':'候选有独立编辑或收藏，请先保留为独立条目'}
  if(window.moraNativeSources)Object.assign(errMap,{'outside-sandbox':'请选择用户目录或已挂载的外置盘。','unauthorized':'请通过选择目录登记此范围。','volume-conflict':'检测到重复卷，已暂停读写。','wrong-marker':'磁盘标识已变化，原记录已保留。','wrong-disk':'磁盘身份不符，操作已停止。','source-not-enrolled':'请先选择并登记目标目录。'})
+ Object.assign(errMap,{'invalid-drive-alias':'别名最多 32 个字，不能包含控制字符。','invalid-drive-profile':'盘号资料异常或磁盘已断开，请重新接入后核对。','profile-changed':'盘号或别名已改变，请关闭后重新打开。','confirmation-required':'新盘号需要重新确认，请关闭后重新打开。'})
  const explain=e=>errMap[String(e)]||('操作未完成 · '+String(e).slice(0,64))
  const perform=async (fn)=>{try{return await fn()}catch(e){notice(explain(e));return null}}
  const button=(text,id,primary=false)=>'<button type="button" id="'+id+'"'+(primary?' class="primary"':'')+'>'+text+'</button>'
@@ -24,6 +25,10 @@ const StudioUI=(()=>{
   const s=data.studio
   if(data.workspace){
    const list=by('scanSlot'),value=list.value
+   if(window.moraNativeSources&&s.disks.some(d=>d.code)){
+     const position=d=>d.code?Number(d.code.slice(1)):d.codeState?Infinity:0
+     s.disks=[...s.disks].sort((a,b)=>position(a)-position(b))
+   }
    const opts=s.disks.map(d=>'<option value="'+esc(d.slot)+'">'+esc(d.label)+'</option>').join('')
    if(list.innerHTML!==opts){list.innerHTML=opts;if([...list.options].some(e=>e.value===value))list.value=value}
   }
@@ -85,7 +90,7 @@ const StudioUI=(()=>{
     '<p class="help">这里仅管理独立的模拟盘，断开与接回不影响系统挂载。外部目录和原片库均未开放。</p><div class="stActions">'+button('打开隔离目录','openRoot')+button('生成并扫描样片','demoSeed')+button('模拟下载完成','demoFetch')+'</div><div id="sourceRows"></div>'+
     '<h3>指定扫描范围</h3><div class="stActions"><select id="scanSlot" aria-label="磁盘"></select><input id="scanFolder" aria-label="相对目录" placeholder="相对目录，留空即整盘">'+button('选择目录…','picker')+'</div>'+
     '<label class="stCheck"><input id="allowArchive" type="checkbox">允许在所选盘的 .frame-meta/v2 写入资料，不修改原片</label>'+
-    '<label class="stCheck"><input id="joinDisk" type="checkbox" checked>加入跨盘清单，保留收藏、分类成员标题与位置提示</label>'+
+    '<label class="stCheck"><input id="joinDisk" type="checkbox" checked>加入跨盘清单，共享盘号、别名、收藏、分类成员标题与位置提示</label>'+
     '<div class="stActions">'+button('开始扫描','scanStart',true)+button('暂停','scanPause')+button('停止','scanStop')+button('重试','scanRetry')+'</div>'+
     '<div id="taskMessage" role="status"></div><progress id="scanProgress" value="0" max="1"></progress><div id="syncStatus"></div><div id="conflictBox"></div>'+
     '<div class="stActions">'+button('重新核对参与盘','syncDrives')+button('重建本机缓存…','rebuildIndex')+'</div>'))
@@ -127,6 +132,11 @@ const StudioUI=(()=>{
   by('sourceRows').onclick=async e=>{
     const b=e.target.closest('[data-device]');if(!b)return
     const {slot,device}=b.dataset
+    if(device==='driveProfile'){
+      const d=db.studio.disks.find(d=>d.slot===slot)
+      if(d?.writable)SourceBrowser.editProfile(d,explain)
+      return
+    }
     if(device==='browse'){const d=db.studio.disks.find(d=>d.slot===slot);if(d?.volume){by('sourcesPanel').close();selectVolume(d.volume)}return}
     if(device==='select'&&window.moraNativeSources){SourceBrowser.go('scan');by('picker').click();return}
     if(device==='select'){if(db.engine)SourceBrowser.go('scan');sel.value=slot;sel.onchange();by('scanFolder').focus();return}
@@ -136,7 +146,7 @@ const StudioUI=(()=>{
     }
     if(device==='takeover'&&!await confirmAction('仅在另一台 Mac 已停止写入时接管，之后旧机器将只读。确认接管此盘？'))return
     if(device==='attach'&&!await confirmAction('只读加载此盘已有的 V2 档案，并将其收藏和分类清单与本机参与盘合并？不会扫描其他目录。'))return
-    if(device==='join'&&!await confirmAction('参与盘可以看到其他盘已收藏和已分类条目的标题与位置提示。确认加入？'))return
+    if(device==='join'&&!await confirmAction('参与盘可以看到盘号、别名及已收藏和已分类条目的标题与位置提示。确认加入？'))return
     await perform(async()=>{apply(await rpc('device',{slot,action:device,join:true,authorize:true,confirm:device==='takeover'}));sourceRows()})
   }
   by('conflictBox').onclick=e=>{const b=e.target.closest('[data-conflict]');if(b)perform(async()=>{

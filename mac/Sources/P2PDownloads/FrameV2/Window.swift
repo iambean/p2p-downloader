@@ -254,7 +254,7 @@ final class LibraryWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                 let folder=root.path=="/" ? FileManager.default.homeDirectoryForCurrentUser:root
                 confirm.informativeText="范围 "+u.path+"\n资料 "+folder.appendingPathComponent(".frame-meta/v2").path+"\n只读接入不会重扫目录。"
                 confirm.showsSuppressionButton=true
-                confirm.suppressionButton?.title="共享收藏与分类清单，其他参与盘可见成员标题"
+                confirm.suppressionButton?.title="共享盘号、别名、收藏与分类清单，其他参与盘可见成员标题"
                 confirm.addButton(withTitle:"登记并允许写入资料")
                 confirm.addButton(withTitle:"只读接入已有档案")
                 confirm.addButton(withTitle:"取消")

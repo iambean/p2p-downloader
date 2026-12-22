@@ -163,3 +163,14 @@
 #titleRows{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:4px}
 #titleRows article{overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;padding-bottom:10px}
 #titleRows p{color:var(--muted);margin:5px 0 9px}
+
+/* Drive details keep the system name separate from the editable Mora alias. */
+.sourceName .volumeName{user-select:text;-webkit-user-select:text;line-height:1.6;overflow-wrap:anywhere}
+.sourceName strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#driveProfile{width:min(410px,94%);background:var(--side)}
+#driveProfile h2{font-size:18px}
+#driveProfile .help{line-height:1.65;overflow-wrap:anywhere;margin:6px 0 16px;user-select:text;-webkit-user-select:text}
+#driveProfile label{font-size:13px}
+#driveAlias{display:block;width:100%;margin:6px 0}
+#driveError{color:var(--coral);min-height:18px;font-size:12px}
+#driveProfile .stActions{margin:2px 0 0;justify-content:flex-end}

@@ -2,8 +2,8 @@
 # Import only the private dependencies from an immutable, reviewed Mora package.
 # The app, helpers, all frontend resources and downloader are rebuilt from source.
 stage_ci_runtime() {
-  local dest="$1" version=0.6.5
-  local expected=4d705c260df424611646bf0a8838ef071ed03aca34bfe0c46808f1f53594c850
+  local dest="$1" version=0.6.6
+  local expected=e8e97b68494f0ea1db2f143f5cbeca0ab2f55f2abb884a928f7605fe34ed733c
   local archive="${2:-$dest/runtime.zip}"
   mkdir -p "$dest"
   if [[ -z "${2:-}" ]]; then

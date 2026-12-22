@@ -21,7 +21,8 @@ def verified(app,copy):
             'PlugIns/MoraPlayback.bundle/Contents/MacOS/MoraPlayback','Resources/MORA_FRAME_V2',
             'Resources/p2p/frame_bridge.py','Resources/p2p/frame/cloud_stream.py','Resources/tools/capture-local.zsh',
             'Resources/readonly_host.py','Resources/frame_share.py','Resources/tools/prepare_mora.py',
-            'Resources/Library/quality.js','Resources/Library/duplicates.js','Resources/frame/v2/duplicates.py','Resources/frame/v2/titles.py')),'packaged client dependencies')
+            'Resources/Library/quality.js','Resources/Library/duplicates.js','Resources/frame/v2/drive_codes.py',
+            'Resources/frame/v2/duplicates.py','Resources/frame/v2/titles.py')),'packaged client dependencies')
     plugin=plistlib.loads((contents/'PlugIns/MoraPlayback.bundle/Contents/Info.plist').read_bytes())
     check(plugin['CFBundleIdentifier']=='com.xinfan.p2p-downloads.playback' and plugin['MoraFrameProtocol']==2,
           'installed player resolves the production Frame protocol')
@@ -110,6 +111,17 @@ def verified(app,copy):
             scan,step,updated=session([('scan',dict(grant,authorize=True)),('step',{}),('snapshot',{})])
             check(scan['result']['total']==step['result']['added']==1 and updated['result']['external']['count']==1,
                   'native grant and isolated registration from release resources')
+            registered=next(d for d in updated['result']['studio']['disks'] if d['slot']==grant['slot'])
+            check(registered['codeState']=='saved' and registered['systemName']=='Example' and
+                  registered['code'].startswith('D') and (device/'.frame-meta/v2/drive.json').is_file(),
+                  'newly registered disk has a portable display code')
+            marker=(device/'.frame-meta/volume.json').read_bytes()
+            change=dict(action='driveProfile',slot=registered['slot'],volume=registered['volume'],
+                        token=registered['profileToken'],alias='Sample')
+            saved=session([('device',change)])[0]['result']
+            renamed=next(d for d in saved['drives'] if d['id']==registered['volume'])
+            check(renamed['label']==registered['code']+' · Sample' and
+                  (device/'.frame-meta/volume.json').read_bytes()==marker,'editing the alias preserves the pinned marker')
             location,values=next(iter(updated['result']['external']['files'].items()))
             request=json.dumps(dict(item=location,version=values['version'],local=False)).encode()+b'\n'
             output=subprocess.check_output(prefix+['-f',base/'readonly.sb',py,'-IBS',res/'readonly_host.py','stream'],
