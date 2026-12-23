@@ -19,7 +19,7 @@ import urllib.request
 import engine
 import frame_archive
 
-VERSION = '0.6.6'
+VERSION = '0.6.7'
 SERVER_LIST = 'https://upd.emule-security.org/server.met'
 
 

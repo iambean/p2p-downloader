@@ -22,6 +22,7 @@ def verified(app,copy):
             'Resources/p2p/frame_bridge.py','Resources/p2p/frame/cloud_stream.py','Resources/tools/capture-local.zsh',
             'Resources/readonly_host.py','Resources/frame_share.py','Resources/tools/prepare_mora.py',
             'Resources/Library/quality.js','Resources/Library/duplicates.js','Resources/frame/v2/drive_codes.py',
+            'Resources/Library/item-tags.js','Resources/frame/v2/item_tags.py',
             'Resources/frame/v2/duplicates.py','Resources/frame/v2/titles.py')),'packaged client dependencies')
     plugin=plistlib.loads((contents/'PlugIns/MoraPlayback.bundle/Contents/Info.plist').read_bytes())
     check(plugin['CFBundleIdentifier']=='com.xinfan.p2p-downloads.playback' and plugin['MoraFrameProtocol']==2,
@@ -122,6 +123,17 @@ def verified(app,copy):
             renamed=next(d for d in saved['drives'] if d['id']==registered['volume'])
             check(renamed['label']==registered['code']+' · Sample' and
                   (device/'.frame-meta/volume.json').read_bytes()==marker,'editing the alias preserves the pinned marker')
+            sample=next(row for row in saved['items'] if any(p['volume']==registered['volume'] for p in row['places']))
+            edit=dict(id=sample['id'],token=sample['tagToken'],tags='Sample，自定义,Sample')
+            tagged=session([('itemTags',edit)])[0]['result']
+            classic=session([('classic',{})])[0]['result']
+            target=next(r for r in tagged['items'] if r['id']==sample['id'])
+            restored=next(r for r in classic['assets'] if r['asset_uuid']==sample['id'])
+            check(target['tags']==restored['tags']==['Sample','自定义'] and not target['tagsPending']
+                  and target['name']==sample['name'] and target['places']==sample['places'],
+                  'per-item tags survive a host restart and appear in the classic view')
+            check(all(not r['tags'] for r in tagged['items'] if r['id']!=sample['id']),
+                  'fresh import keeps inherited tags out of the custom filter')
             location,values=next(iter(updated['result']['external']['files'].items()))
             request=json.dumps(dict(item=location,version=values['version'],local=False)).encode()+b'\n'
             output=subprocess.check_output(prefix+['-f',base/'readonly.sb',py,'-IBS',res/'readonly_host.py','stream'],

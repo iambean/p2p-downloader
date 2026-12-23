@@ -4,6 +4,7 @@ const StudioUI=(()=>{
  const errMap={'invented-code':'原始资料没有该编号，未采用模型给出的编号。','ambiguous-code':'多处来源的作品编号不一致，请核对原文。','title-code-conflict':'标题编号与作品来源不一致，请核对后再保存。','missing-original':'缺少可验证的原文，请核对来源。','bad-translation':'请填写可用的中文译名。','filename-exists':'该文件已存在，未覆盖，请更换文件名','needs-original':'当前只有封面，深度整理需要已连接磁盘内的原片','insufficient-space':'磁盘空间不足','archive-failed':'下载成功但未收录，检查文件及盘权限后可单独重试','invalid-transfer':'请核对直链、文件扩展名及来源页面','https-required':'只接受 HTTPS 直链或本机测试地址','different-host':'下载跳转到其他主机，已停止','transfer-error':'下载未完成，请检查网络和文件权限','invalid-selection':'档案已变化或尚未选择，请重新检查','library-copy-only':'原片只读，本操作未开放','no-poster':'这条记录没有可供本机分析的缓存封面','hard-link':'硬链接超出单文件授权范围','no-video':'未发现有效视频流','invalid-media':'无法解析视频容器','unsupported-file':'暂不支持这种格式','inaccessible':'文件无权读取或尚未完成','scan-changed':'扫描范围已变化，请重新扫描','read-error':'文件读取失败','removed-delivery':'已移除此成品，可通过主动重扫重新收录','asr-unavailable':'本机语音模型未就绪，未提交任何画面或声音。可改选 L3','vision-unverified':'图像能力未验证，请勾选图像检测并重新启用','source-conflict':'内容与原始记录不同，已保留原登记','foreign-volume':'已有档案，请先只读接入，再决定是否接管写入','content-changed':'文件内容已变化，请恢复原件或移除登记后另行收录','duplicate-volume':'已有相同编号的盘，已拒绝重复接入','ai-disabled':'请先启用整理服务','consent':'授权无效或输入有变化，请重新预览','provider-failed':'服务不可用或模型检查失败，已停止调用','budget':'请调整预算','invalid-budget':'请提高本次调用次数上限','ai-busy':'请先结束上个任务','no-writable-volume':'请先连接可写的参与盘','unknown-item':'该条目暂不可用','not-found':'未找到资料','read-only':'目标盘只读，未写入','offline':'目标盘离线','outside-sandbox':'只能选择隔离片源目录','has-children':'请先处理子分类','target-changed':'文件已变化，请重新核对','invalid-folder':'未找到该目录','invalid-category':'请填写分类名称','busy':'已有扫描任务运行中','invalid-source':'来源链接无效','authorization-required':'需要明确授权','conflict':'该条目存在同步冲突','manual-conflict':'候选有独立编辑或收藏，请先保留为独立条目'}
  if(window.moraNativeSources)Object.assign(errMap,{'outside-sandbox':'请选择用户目录或已挂载的外置盘。','unauthorized':'请通过选择目录登记此范围。','volume-conflict':'检测到重复卷，已暂停读写。','wrong-marker':'磁盘标识已变化，原记录已保留。','wrong-disk':'磁盘身份不符，操作已停止。','source-not-enrolled':'请先选择并登记目标目录。'})
  Object.assign(errMap,{'invalid-drive-alias':'别名最多 32 个字，不能包含控制字符。','invalid-drive-profile':'盘号资料异常或磁盘已断开，请重新接入后核对。','profile-changed':'盘号或别名已改变，请关闭后重新打开。','confirmation-required':'新盘号需要重新确认，请关闭后重新打开。'})
+ Object.assign(errMap,{'invalid-tags':'标签格式无效，请检查长度和分隔符。','tags-changed':'标签已在其他位置更改，请关闭后重新核对。','alias-conflict':'盘上别名已更改，请重新核对。'})
  const explain=e=>errMap[String(e)]||('操作未完成 · '+String(e).slice(0,64))
  const perform=async (fn)=>{try{return await fn()}catch(e){notice(explain(e));return null}}
  const button=(text,id,primary=false)=>'<button type="button" id="'+id+'"'+(primary?' class="primary"':'')+'>'+text+'</button>'
@@ -11,7 +12,13 @@ const StudioUI=(()=>{
  const show=id=>{if(!by(id).open)by(id).showModal()}
  const slotFor=p=>db.studio.disks.find(d=>d.volume===p?.volume)
  function canEdit(row){return !row.stub&&!row.candidate&&(db.studio.personal?!row.legacy:row.places.every(p=>slotFor(p)?.writable||(p.reference&&slotFor(p)?.state==='catalogued')))}
+ const pendingStars=new Map()
  function mount(data){
+  // A refresh requested before the click can arrive while a disk write is in flight.
+  if(pendingStars.size)for(const row of data.items){
+   const action=pendingStars.get(row.id)
+   if(action)row.favorite=action.desired
+  }
   if(!ready){
    setup()
    if(data.studio.personal)setupPersonal()
@@ -80,12 +87,12 @@ const StudioUI=(()=>{
   by('scroll').insertAdjacentHTML('afterbegin','<div id="startHere" hidden><div class="st-emblem">'+icon('folder')+'</div><h2>从第一个片源开始</h2><p>只扫描你指定的模拟盘或目录。可先用系统风景样片体验。</p><div class="stActions">'+button('选择片源','firstSource',true)+button('载入演示片库','firstDemo')+'</div></div>')
   by('scroll').insertAdjacentHTML('beforebegin','<div id="bulk" class="stActions" hidden><span id="selCount"></span>'+button('选择本页','pageCheck')+button('加入分类','bulkGroup')+button('AI 整理','bulkAI')+button('从片库移除','bulkRemove')+'</div>')
   document.querySelector('.navtitle').insertAdjacentHTML('afterbegin','<button class="icon" id="editGroups" aria-label="管理分类" title="管理分类">'+icon('pen')+'</button>')
-  by('detailActions').insertAdjacentHTML('beforeend',button('分类','detailsGroup')+button('移除','detailsRemove'))
+  by('detailActions').insertAdjacentHTML('beforeend',button('标签','detailsTags')+button('分类','detailsGroup')+button('移除','detailsRemove'))
   by('locations').insertAdjacentHTML('afterend','<div id="extraInfo"></div>')
   by('editor').querySelector('.help').textContent='只会保存到对应的隔离片源。已确认的编辑优先于自动建议。'
   by('editWork').parentElement.insertAdjacentHTML('afterend','<div class="stActions"><label>系列<input id="editSeries" maxlength="300"></label><label>季<input id="editSeason" type="number" min="1" max="9999"></label><label>集<input id="editEpisode" type="number" min="1" max="9999"></label></div>')
   by('save').textContent='保存到片源'
-  by('mediaMenu').insertAdjacentHTML('beforeend',[['group','加入分类或合集'],['ai','智能整理'],['remove','从片库移除…']].map(([a,t])=>'<button role="menuitem" data-item-action="'+a+'">'+t+'</button>').join(''))
+  by('mediaMenu').insertAdjacentHTML('beforeend',[['tags','编辑标签…'],['group','加入分类或合集'],['ai','智能整理'],['remove','从片库移除…']].map(([a,t])=>'<button role="menuitem" data-item-action="'+a+'">'+t+'</button>').join(''))
   document.body.insertAdjacentHTML('beforeend',box('sourcesPanel','片源管理',
     '<p class="help">这里仅管理独立的模拟盘，断开与接回不影响系统挂载。外部目录和原片库均未开放。</p><div class="stActions">'+button('打开隔离目录','openRoot')+button('生成并扫描样片','demoSeed')+button('模拟下载完成','demoFetch')+'</div><div id="sourceRows"></div>'+
     '<h3>指定扫描范围</h3><div class="stActions"><select id="scanSlot" aria-label="磁盘"></select><input id="scanFolder" aria-label="相对目录" placeholder="相对目录，留空即整盘">'+button('选择目录…','picker')+'</div>'+
@@ -132,9 +139,9 @@ const StudioUI=(()=>{
   by('sourceRows').onclick=async e=>{
     const b=e.target.closest('[data-device]');if(!b)return
     const {slot,device}=b.dataset
-    if(device==='driveProfile'){
+    if(device==='driveProfile'||device==='resolveDriveCode'){
       const d=db.studio.disks.find(d=>d.slot===slot)
-      if(d?.writable)SourceBrowser.editProfile(d,explain)
+      if(d?.canAlias)SourceBrowser.editProfile(d,explain,device==='resolveDriveCode')
       return
     }
     if(device==='browse'){const d=db.studio.disks.find(d=>d.slot===slot);if(d?.volume){by('sourcesPanel').close();selectVolume(d.volume)}return}
@@ -153,6 +160,10 @@ const StudioUI=(()=>{
      await rpc('resolveConflict',{key:b.dataset.conflict,choice:b.dataset.choice});await reload()
   })}
   moreSetup()
+ }
+ function alias(volume){
+    const d=db.studio?.disks.find(d=>d.volume===volume)
+    if(d?.canAlias)SourceBrowser.editProfile(d,explain)
  }
  function sources(){show('sourcesPanel');sourceRows()}
  function sourceRows(){
@@ -213,9 +224,9 @@ const StudioUI=(()=>{
  }
 
  function categories(){
-  for(const g of db.studio.groups){
-   const k='mine:'+g.id,b=group(k,g.name,g.parent?'mine:'+g.parent:'mine')
-   for(const r of db.items)if(r.membership?.[g.id]!==undefined)b.ids.add(r.id)
+  for(const g of db.studio.groups)group('mine:'+g.id,g.name,g.parent?'mine:'+g.parent:'mine')
+  for(const row of db.items)if(row.membership){
+   for(const key of Object.keys(row.membership))buckets.get('mine:'+key)?.ids.add(row.id)
   }
   for(const [k,t] of [['titles','片名和标签'],['related','副本与版本'],['episodes','系列与集号']])group('review-'+k,t,'issues')
   for(const r of db.items){
@@ -301,6 +312,7 @@ const StudioUI=(()=>{
   by('bulkGroup').disabled=!chosen.size||!db.studio.saved.length
  }
  function details(r){
+  by('detailsTags').hidden=!r.tagToken
   if(r.candidate){by('extraInfo').replaceChildren();return}
   by('edit').disabled=!canEdit(r)
   by('detailsRemove').disabled=r.stub||!r.places.some(p=>slotFor(p)?.writable)
@@ -365,26 +377,71 @@ const StudioUI=(()=>{
  }
  function menu(b,k,r){
   if(r.cloud||r.candidate){b.hidden=k!=='details';return}
+  if(k==='tags')b.hidden=!r.tagToken
   if(k==='group')b.hidden=!db.studio.saved.length
   if(['remove','ai'].includes(k))b.hidden=!!r.stub||!!r.legacy||!!(db.studio.personal&&k==='remove')
  }
  function action(k,row){
-  if(k==='remove')remove([row.id])
+  if(k==='tags')editItemTags(row,explain)
+  else if(k==='remove')remove([row.id])
   else if(k==='group')groups([row.id])
   else if(k==='ai')openAI([row.id])
   else return false
   return true
  }
+ function paintStar(id,value){
+  const row=items.get(id)
+  if(!row)return
+  row.favorite=value
+  const stars=group('stars').ids
+  if(value)stars.add(id);else stars.delete(id)
+  const counter=by('tree').querySelector('[data-go="stars"] .num')
+  if(counter)counter.textContent=stars.size
+  delete by('tree').dataset.last
+  const button=by('results').querySelector('[data-star="'+CSS.escape(id)+'"]')
+  if(button){
+   button.setAttribute('aria-pressed',String(value))
+   button.setAttribute('aria-label',value?'取消收藏':'收藏')
+  }
+  if(selected===id)toggleStarLabel(row)
+  if(db.studio.recovery)db.studio.recovery.favorites=stars.size
+ }
+ window.frameFavoriteChanged=(id,value)=>{
+  if(!db?.studio||!items.has(id)||items.get(id).stub){void read(true);return}
+  if(!pendingStars.has(id)){
+   paintStar(id,value)
+   if(view.scope==='stars')render(false,selectedAnchor())
+  }
+ }
  async function star(id){
-  const r=items.get(id)
-  if(!r||r.saving)return
-  r.saving=true
-  await perform(async()=>{
-   const res=await rpc('favorite',{id,selected:!r.favorite})
-   await reload()
-   if(res.pending.length)notice('已保存，其他参与盘接回后同步')
-  })
-  r.saving=false
+  const row=items.get(id)
+  if(!row||row.candidate||row.cloud||!db.studio.saved.length)return
+  const pending=pendingStars.get(id)
+  if(pending){
+   pending.desired=!pending.desired
+   paintStar(id,pending.desired)
+   return
+  }
+  const state={confirmed:!!row.favorite,desired:!row.favorite}
+  pendingStars.set(id,state)
+  paintStar(id,state.desired)
+  let res
+  try{
+   while(state.confirmed!==state.desired){
+    const value=state.desired
+    res=await rpc('favorite',{id,selected:value,incremental:!row.stub})
+    state.confirmed=value
+    if(res.session===db.session&&res.revision>db.revision)db.revision=res.revision
+   }
+   if(res.pending?.length)notice('已保存，其他参与盘接回后同步')
+  }catch(e){
+   paintStar(id,state.confirmed)
+   notice(explain(e))
+   void read(true)
+  }finally{pendingStars.delete(id)}
+  if(row.stub||res?.id!==id||res?.session!==db.session){
+   if(res)await perform(reload)
+  }else if(view.scope==='stars')render(false,selectedAnchor())
  }
  function groups(ids=[]){
   const s=db.studio
@@ -407,7 +464,8 @@ const StudioUI=(()=>{
        if(b.id==='gSave')await rpc('category',{action:'new',type:by('gType').value,parent:by('gParent').value,name:by('gTitle').value})
        else if(b.dataset.method==='member'){
          let order=Math.max(0,...db.items.map(r=>r.membership?.[row.dataset.g]||0))
-         for(const id of ids)await rpc('membership',{group:row.dataset.g,id,selected:b.dataset.state==='true',order:++order})
+         for(let i=0;i<ids.length;i+=250)
+           await rpc('membership',{group:row.dataset.g,ids:ids.slice(i,i+250),selected:b.dataset.state==='true',order:order+i+1})
        }else if(b.dataset.method==='order')await rpc('membership',{group:b.dataset.collection,id:b.dataset.itemId,selected:true,order:Number(b.previousElementSibling.value)})
        else if(b.dataset.method==='delete'){
          if(!await confirmAction('移除分类与成员关系，原片和其他分类会保留。'))return
@@ -476,6 +534,7 @@ const StudioUI=(()=>{
     }
   })
   by('editGroups').onclick=()=>groups()
+  by('detailsTags').onclick=()=>editItemTags(items.get(selected),explain)
   by('detailsGroup').onclick=()=>groups([selected])
   by('detailsRemove').onclick=()=>remove([selected])
   by('chooseRows').onclick=()=>{
@@ -643,6 +702,6 @@ const StudioUI=(()=>{
  }
  function review(id,action){perform(async()=>{await rpc('aiReview',{id,action});await reload();showDetails(id)})}
 
- return {mount,categories,afterRender,details,nav,menu,action,star,place,detailPlace,rowID,sources,
+ return {mount,categories,afterRender,details,nav,menu,action,star,place,detailPlace,rowID,sources,alias,
          cloudCard:r=>cloudCard(r),openCloud:r=>openCloud(r)}
 })()

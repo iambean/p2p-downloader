@@ -107,7 +107,7 @@ function rebuild(){
      add(key,title,r,'works');
      if(r.work&&r.seriesKey)add(rowKey('series',JSON.stringify([r.work,r.seriesKey])),r.series||r.work,r,key)
    }
-   if(r.tags.some(x=>x.toUpperCase()==='BBC')&&r.tags.includes('纪录片'))add('smart-bbc','BBC 纪录片',r,'works',-1);
+   if(r.legacyBBC??(r.tags.some(x=>x.toUpperCase()==='BBC')&&r.tags.includes('纪录片')))add('smart-bbc','BBC 纪录片',r,'works',-1);
    r.search=[r.name,r.original,r.work,r.series,...(r.serials||[]).flatMap(id=>[id,id.replace('-','')]),...r.tags,...r.sources.flatMap(o=>[o.label,o.name,o.handle,o.page,...(o.lists||[]).map(x=>x.title)]),
      ...r.places.flatMap(p=>[p.relative,drives.get(p.volume)?.title,drives.get(p.volume)?.systemName])].filter(Boolean).join(' ').toLowerCase()
  }
@@ -132,7 +132,7 @@ function rebuild(){
  const choices=by('tagChoices'),ordered=[...tags].sort(sort.compare),key=JSON.stringify(ordered);
  if(choices.dataset.options!==key){
    choices.dataset.options=key;
-   choices.innerHTML=ordered.map(t=>'<label><input type="checkbox" value="'+esc(t)+'"><span>'+esc(t)+'</span></label>').join('')||'<p>暂无标签</p>'
+   choices.innerHTML=ordered.map(t=>'<label><input type="checkbox" value="'+esc(t)+'"><span>'+esc(t)+'</span></label>').join('')||'<p>暂无自定义标签。右键单片或打开详情即可添加。</p>'
  }
  if(view.resolution&&!db.items.some(r=>r.places.some(p=>FrameQuality.matches(qualityOf(r,p),view.resolution))))view.resolution='';
  by('knownWorks').innerHTML=[...works].map(t=>'<option value="'+esc(t)+'"></option>').join('');
@@ -178,7 +178,9 @@ function drawTree(){
        if(!g.ids.size)continue;
        const d=drives.get(g.key.slice(4));
        const attr=view.disk===d.id?' aria-current="page"':'';
+       if(d.canAlias)html+='<div class="driveEntry">'
        html+='<button class="'+tone(d.status)+'" data-volume="'+esc(d.id)+'"'+attr+' title="'+esc(driveHint(d))+'">'+dot(d.status)+'<span class="label">'+esc(d.title)+'</span><span class="num">'+g.ids.size+'</span></button>';
+       if(d.canAlias)html+='<button class="drivePen" data-drive-alias="'+esc(d.id)+'" title="设置别名" aria-label="设置 '+esc(d.title)+' 的别名">'+icon('pen')+'</button></div>'
        continue
      }
      if(g.parent==='sources'&&g.key==='other'&&!g.ids.size)continue;
@@ -754,8 +756,13 @@ async function favorite(id){
 }
 function updateLayout(){by('shell').classList.toggle('noside',by('expand').hidden);by('expand').hidden=!by('expand').hidden;document.querySelector('aside').hidden=!by('expand').hidden}
 for(const b of document.querySelectorAll('[data-icon]'))b.innerHTML=icon(b.dataset.icon)+b.innerHTML;
+by('tree').addEventListener('contextmenu',e=>{
+ const b=e.target.closest('[data-volume]')
+ if(b&&drives.get(b.dataset.volume)?.canAlias){e.preventDefault();StudioUI.alias(b.dataset.volume)}
+});
 by('tree').onclick=e=>{
  const target=e.target.closest('button');if(!target)return;
+ if(target.dataset.driveAlias){StudioUI.alias(target.dataset.driveAlias);return}
  if(target.id==='checkDuplicates'){DuplicatePanel.open();return}
  const f=focusSnapshot(),{volume,go,group,fold}=target.dataset;
  if(volume)selectVolume(volume);

@@ -174,3 +174,25 @@
 #driveAlias{display:block;width:100%;margin:6px 0}
 #driveError{color:var(--coral);min-height:18px;font-size:12px}
 #driveProfile .stActions{margin:2px 0 0;justify-content:flex-end}
+
+/* The pencil has its own space. Showing it never changes the hit area or item count. */
+nav .driveEntry{display:flex;position:relative;align-items:center}
+nav .driveEntry .num{flex:none;min-width:30px;text-align:right;margin-left:auto;padding-left:4px}
+nav .driveEntry .label{margin-right:19px}
+nav button.drivePen{position:absolute;right:39px;top:50%;transform:translateY(-50%);margin:0;width:23px;height:26px;align-items:center;justify-content:center;padding:4px;color:var(--muted);opacity:0}
+.driveEntry:hover .drivePen,.driveEntry:focus-within .drivePen{opacity:1}
+nav button.drivePen:hover{color:var(--coral)}
+.drivePen svg{width:14px;height:14px}
+.studio #detailActions{flex-wrap:wrap}
+#itemTagsDialog{width:min(440px,94%);background:var(--side)}
+#itemTagsDialog .dialogHead{justify-content:space-between;margin-bottom:4px}
+#taggedTitle{max-height:3.2em;line-height:1.55;overflow:auto;color:var(--muted);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#chosenItemTags,#usedItemTags{display:flex;gap:6px;flex-wrap:wrap;max-height:18vh;overflow:auto;padding:2px 0}
+#chosenItemTags:empty::after{content:'还没有标签';font-size:12px;color:var(--muted);line-height:28px}
+#chosenItemTags button,#usedItemTags button{font-size:13px;min-height:27px;padding:3px 9px;max-width:100%;white-space:normal;overflow-wrap:anywhere;border-radius:14px}
+#chosenItemTags button{background:var(--active);color:var(--coral)}
+#itemTagText{min-width:0}
+#itemTagsDialog .help{line-height:1.55;margin:8px 0}
+#itemTagError{color:var(--coral);min-height:17px;font-size:12px}
+#itemTagsDialog .stActions:last-child{margin-bottom:0}
+#emptyItemTags{background:none;border:0;color:var(--muted)}

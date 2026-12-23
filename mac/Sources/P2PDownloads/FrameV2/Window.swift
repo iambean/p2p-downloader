@@ -272,7 +272,7 @@ final class LibraryWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             }
             return
         }
-        methods += ["scan","step","scanControl","device","remove","link","category","membership","resolveConflict",
+        methods += ["scan","step","scanControl","device","itemTags","remove","link","category","membership","resolveConflict",
                     "studioDemo","demoFetch","aiSetup","aiPreview","aiDiscard","aiStart","aiStep","aiControl","aiReview",
                     "locateFile","cloudView","clearCache","resolveVersion","syncNow","duplicates","titleReview"]
         var payload=body
@@ -310,7 +310,7 @@ final class LibraryWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                     }
                 }
             }
-            if error == nil, ["favorite","edit","step","demoFetch","aiReview","device","remove","clearCache","link"].contains(method) ||
+            if error == nil, ["favorite","edit","step","demoFetch","aiReview","device","itemTags","remove","clearCache","link"].contains(method) ||
                 (method=="duplicates" && values["action"] != nil) { self?.onChange?() }
             replyHandler(response,error)
         }

@@ -56,7 +56,7 @@ const SourceBrowser=(()=>{
     by('addSource').onclick=()=>{by('diskButton').click();go('scan')}
     if(window.moraNativeSources){
         description.textContent='通过系统选择器登记范围。接回已登记的磁盘后自动核对，不扫描其他目录。'
-        sections.disks.querySelector('.help').textContent='点盘号查看已收录内容。盘号随盘保存，修改访达盘名不会改变盘号。可在「管理」中设置别名。'
+        sections.disks.querySelector('.help').textContent='点盘号查看已收录内容。盘号随盘保存，修改访达盘名不会改变盘号。离线盘也可以设置别名。'
         links.hidden=true
         by('firstDemo').hidden=true
         by('startHere').querySelector('p').textContent='选择要收录的目录。也可由 Fetch 自动交付下载成品。'
@@ -66,8 +66,8 @@ const SourceBrowser=(()=>{
     }
     go(active)
  }
- function editProfile(d,explain){
-    const conflict=d.codeState==='conflict'
+ function editProfile(d,explain,conflict=false){
+    if(!d?.canAlias||by('driveProfile'))return
     const dialog=document.createElement('dialog')
     dialog.className='stBox'
     dialog.id='driveProfile'
@@ -78,24 +78,27 @@ const SourceBrowser=(()=>{
       '<div id="driveError" role="alert"></div><div class="stActions"><button type="button" data-dismiss>取消</button>'+
       '<button type="submit" class="primary" id="driveSave"></button></div></form>'
     document.body.append(dialog)
-    by('driveHeading').textContent=conflict?'确认变更重复盘号':d.code+' · 设置别名'
+    by('driveHeading').textContent=conflict?'确认变更重复盘号':(d.code||d.systemName)+' · 设置别名'
     by('driveHint').textContent=(conflict?d.code+' 已被另一块盘使用。确认将「'+d.systemName+'」的盘号改为 '+d.proposedCode+'，原盘保持不变。':
-      '访达盘名「'+d.systemName+'」保持不变。清空别名后仅显示盘号。')+
-      (d.joined?'修改会同步到其他参与盘。':'修改会保存在这块盘上。')
+      '原盘名「'+d.systemName+'」保持不变。清空别名后仅显示盘号。')+
+      (d.writable&&d.codeState==='saved'?(d.joined?'修改会同步到其他参与盘。':'修改会保存在这块盘上。'):
+        conflict?'':'别名会先保存在本机，原盘接入且可写时再同步。')
+    if(d.aliasConflict)by('driveHint').textContent+=' 盘上的别名已改为「'+(d.diskAlias||'空')+'」。请核对后确认。'
     const field=by('driveAlias'),submit=by('driveSave'),error=by('driveError')
     field.value=d.alias||''
-    submit.textContent=conflict?'改用 '+d.proposedCode:'保存'
+    submit.textContent=conflict?'改用 '+d.proposedCode:d.aliasConflict?'确认别名':'保存'
     dialog.onclose=()=>dialog.remove()
     dialog.querySelector('form').onsubmit=async e=>{
       e.preventDefault()
       if(submit.disabled)return
       submit.disabled=true
-      const params={action:'driveProfile',slot:d.slot,volume:d.volume,token:d.profileToken,alias:field.value}
+      const params={action:conflict?'driveProfile':'driveAlias',slot:d.slot,volume:d.volume,token:d.profileToken,alias:field.value,confirm:!!d.aliasConflict}
       if(conflict)Object.assign(params,{confirm:true,proposedCode:d.proposedCode})
       try{
         const data=await rpc('device',params)
         dialog.close()
         apply(data)
+        if(data.studio.disks.find(item=>item.volume===d.volume)?.aliasPending)notice('别名已保存在本机，等待同步到原盘')
       }catch(err){
         error.textContent=explain(err)
         submit.disabled=false
@@ -110,11 +113,13 @@ const SourceBrowser=(()=>{
     if(d.slot.startsWith('History')&&!d.attachedSource)labels.push('资料副本')
     if(d.volume)labels.push(count+' 项',d.joined?'同步收藏和分类':'独立存储')
     const conflict=d.codeState==='conflict'
-    if(d.writable&&['saved','conflict'].includes(d.codeState))
-      actions=btn('driveProfile',conflict?'解决盘号冲突…':'设置别名…')+actions
+    if(d.writable&&conflict)actions=btn('resolveDriveCode','解决盘号冲突…')+actions
+    if(d.canAlias)actions=btn('driveProfile',d.aliasConflict?'核对别名…':'设置别名…')+actions
     const info=[]
     if(d.systemName)info.push((!d.codeState?'本机目录':d.state==='catalogued'?'登记盘名':d.state==='connected'?'访达盘名':'上次盘名')+' '+d.systemName)
-    if(d.codeState==='reserved')info.push('盘号已预留，待接入可写磁盘')
+    if(d.aliasConflict)info.push('别名已在其他设备更改，请核对')
+    else if(d.aliasPending)info.push('别名待同步')
+    if(d.codeState==='reserved')info.push('盘号已预留')
     if(d.codeState==='pending')info.push('盘号暂未写入，下次连接时重试')
     if(d.codeState==='invalid')info.push('盘号资料异常，已保留原文件')
     if(conflict)info.push(d.code+' 重复，'+(d.writable?'请在「管理」中确认新盘号':'需连接并取得写入权限后处理'))

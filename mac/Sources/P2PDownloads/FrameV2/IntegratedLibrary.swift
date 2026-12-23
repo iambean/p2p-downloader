@@ -137,15 +137,19 @@ final class MoraFrameHost {
         }
         switch method {
         case "snapshot":
-            request("classic",[:],reply)
+            let known=args["known"] as? String
+            request("classic",known.map { ["known":$0] } ?? [:],reply)
         case "media_posters":
             let ids=args["asset_uuids"] as? [String] ?? []
             if ids.isEmpty {reply([String:String](),nil);return}
             request("covers",["ids":Array(ids.prefix(24))],reply)
         case "set_favorite":
             guard let id=args["asset_uuid"] as? String,let selected=args["selected"] as? Bool else{reply(nil,"Invalid choice");return}
-            request("favorite",["id":id,"selected":selected]){ [weak self] value,err in
-                if err==nil {self?.library.web.evaluateJavaScript("void window.frameVolumesChanged?.()")}
+            request("favorite",["id":id,"selected":selected,"incremental":true]){ [weak self] value,err in
+                if err==nil {
+                    self?.library.web.callAsyncJavaScript("window.frameFavoriteChanged?.(id,selected)",
+                        arguments:["id":id,"selected":selected],in:nil,in:.page,completionHandler:nil)
+                }
                 reply(value,err)
             }
         case "openSourceManager":panel("diskButton");reply(true,nil)

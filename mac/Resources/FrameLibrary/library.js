@@ -23,7 +23,7 @@ const statusText={online:t('可播放','Available'),offline:t('磁盘离线','Di
 let db={volumes:[],series:[],assets:[],candidates:[]},tab=standaloneSources?'sources':'media',seriesID=null,busy=false,loading=false,loaded=false;
 let selection=new Set(),editing=null;
 let snapshotRequest=0;
-let lastSnapshot='',pollFailure=false,mediaTag='',mediaVolume='';
+let lastSnapshot='',classicKey='',pollFailure=false,mediaTag='',mediaVolume='';
 let mediaCatalog={groups:[],tags:[]};
 // The native host injects the saved preference before any library content is drawn.
 history.scrollRestoration='manual';
@@ -155,7 +155,7 @@ function buildMediaCatalog() {
     const tags = assetTags(asset);
     tags.forEach(tag=>allTags.add(tag));
     if(addMediaPath(roots,folders,asset))continue;
-    const isBBC = tags.some(v => v.toUpperCase() === 'BBC') && tags.includes('纪录片');
+    const isBBC = asset.legacyBBC ?? (tags.some(v => v.toUpperCase() === 'BBC') && tags.includes('纪录片'));
     const work = explicitWorkTitle(asset, null);
     if (!asset.series_uuid && !work && !isBBC) continue;
     const id = work ? 'work:' + work : asset.series_uuid || 'asset:' + asset.asset_uuid;
@@ -750,7 +750,13 @@ function visibleRows(){
  if(tab==='sources')return db.candidates.filter(a=>matched(mediaTitle(a),a.relative_path,volume(a)));
  return tab==='media'?mediaRows(findLibraryEntry(seriesID)):[];
 }
-async function refresh(){const request=++snapshotRequest;const result=await rpc('snapshot',standaloneSources?{include_source_disks:true}:{});if(request!==snapshotRequest)return;if(!result||!Array.isArray(result.assets)||!Array.isArray(result.volumes)||!Array.isArray(result.series)||!Array.isArray(result.candidates))throw Error(t('Frame 服务版本不匹配','Incompatible Frame service'));
+async function refresh(background=false){
+ const request=++snapshotRequest;
+ const args=standaloneSources?{include_source_disks:true}:window.moraEmbedded&&background===true&&classicKey?{known:classicKey}:{};
+ const result=await rpc('snapshot',args);
+ if(request!==snapshotRequest||result?.unchanged)return;
+ if(!result||!Array.isArray(result.assets)||!Array.isArray(result.volumes)||!Array.isArray(result.series)||!Array.isArray(result.candidates))throw Error(t('Frame 服务版本不匹配','Incompatible Frame service'));
+ classicKey=result.viewKey||'';
  const cloudVolumes=new Set(result.volumes.filter(volume=>volume.kind==='cloud').map(volume=>volume.volume_id));
  const localMedia=row=>row.location?.kind!=='cloud'&&!cloudVolumes.has(row.volume_id);
  const assets=result.assets.filter(localMedia);
@@ -781,6 +787,23 @@ async function refresh(){const request=++snapshotRequest;const result=await rpc(
  if(!standaloneSources){
    applyPosition(position);
    if(position&&tab==='media')revealSelectedMediaNode();
+ }
+}
+function paintClassicFavorite(id,selected){
+ const asset=db.assets.find(a=>a.asset_uuid===id);
+ if(!asset)return;
+ asset.is_favorite=selected;
+ const favorites=findLibraryEntry(favoritesEntryID);
+ favorites.items=db.assets.filter(a=>a.is_favorite===true);
+ const counter=el('mediaTree').querySelector('.media-favorite-count');
+ if(counter)counter.textContent=favorites.items.length;
+ mediaTreeMarkup='';
+ const button=el('view').querySelector('.media-favorite[data-asset-id="'+CSS.escape(id)+'"]');
+ if(button){
+  button.textContent=selected?'★':'☆';
+  button.setAttribute('aria-pressed',String(selected));
+  button.title=selected?t('取消收藏','Remove from favorites'):t('收藏','Add to favorites');
+  button.setAttribute('aria-label',button.title+' · '+mediaTitle(asset));
  }
 }
 async function operation(fn, progress=t('处理中…','Working…')){
@@ -1153,9 +1176,21 @@ document.addEventListener('click',e=>{
  case 'set-favorite':{
    const assetID=b.dataset.assetId,selected=b.getAttribute('aria-pressed')!=='true';
    operation(async()=>{
-     await rpc('set_favorite',{asset_uuid:assetID,selected});
+     if(window.moraEmbedded){
+       ++snapshotRequest;
+       paintClassicFavorite(assetID,selected);
+     }
+     try{await rpc('set_favorite',{asset_uuid:assetID,selected})}
+     catch(e){
+       if(window.moraEmbedded)paintClassicFavorite(assetID,!selected);
+       throw e;
+     }
      if(!selected&&seriesID===favoritesEntryID)selection.delete(assetID);
-     await refresh();
+     if(window.moraEmbedded){
+       // A different tab can change the favorite again before the next check.
+       lastSnapshot='';classicKey='';
+       if(seriesID===favoritesEntryID)draw();
+     }else await refresh();
    });
    return;
  }
@@ -1233,7 +1268,7 @@ el('aiReviewForm').onsubmit=commitAi;el('aiRetry').onclick=retryAi;el('aiReviewC
 el('aiReview').addEventListener('cancel',e=>{if(aiBusy)e.preventDefault()});
 el('search').placeholder=t('搜索片库或编号','Search library or ID');el('refresh').textContent=t('刷新','Refresh');el('save').textContent=t('保存','Save');el('cancel').textContent=t('取消','Cancel');
 el('groupLabel').textContent=t('归入','File under');el('nameLabel').textContent=t('系列名称','Series title');el('countLabel').textContent=t('预计集数','Expected episodes');
-async function poll(){if(document.hidden||busy||loading||el('organize').open)return;if(tab==='cloud'){if(!cloud.status&&!cloud.error)return cloudAction('refresh');return}if(tab==='sources'){readScan();if(!aiConfigLoaded)readAiConfig();if(!el('aiReview').open&&!aiDraftDirty&&!aiDraftSavePromise)readAiDraft(true)}loading=true;try{await refresh();if(pollFailure){notice('');pollFailure=false}}catch(e){if(tab!=='cloud'){pollFailure=true;notice(e.message||String(e))}}finally{loading=false}}
+async function poll(){if(document.hidden||busy||loading||el('organize').open)return;if(tab==='cloud'){if(!cloud.status&&!cloud.error)return cloudAction('refresh');return}if(tab==='sources'){readScan();if(!aiConfigLoaded)readAiConfig();if(!el('aiReview').open&&!aiDraftDirty&&!aiDraftSavePromise)readAiDraft(true)}loading=true;try{await refresh(true);if(pollFailure){notice('');pollFailure=false}}catch(e){if(tab!=='cloud'){pollFailure=true;notice(e.message||String(e))}}finally{loading=false}}
 window.addEventListener('scroll',rememberPosition,{passive:true});
 window.addEventListener('pagehide',()=>{closeMediaContextMenu();rememberPosition();if(aiDraft)saveAiDraft()});
 document.addEventListener('visibilitychange',()=>{

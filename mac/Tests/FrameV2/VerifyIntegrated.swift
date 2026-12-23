@@ -77,6 +77,71 @@ func verifyIntegrated(_ app:AppDelegate,model:AppModel,window:NSWindow) async {
         guard web.window === window,window.alphaValue==0 else{throw LibraryProcess.Failure.badReply}
         mark("same Mora window")
         try await act("window.hit=q=>{const n=document.querySelector(q);if(!n||n.disabled)throw Error(q);n.click()}")
+        if seeded && FileManager.default.fileExists(atPath:dir.appendingPathComponent("favorite-performance").path) {
+            try await act("activate('all');view.size=100;render(true)")
+            try await wait("large catalog loaded", "db.items.length>1000 && currentPage.length===100 && !photoWaiting && !polling",nil,45)
+            var samples=[[String:Any]](), browsing=[[String:Any]]()
+            for width in [1180,720] {
+                window.setContentSize(NSSize(width:CGFloat(width),height:660))
+                try await Task.sleep(nanoseconds:350_000_000)
+                for _ in 0..<4 {
+                    let result=try await web.callAsyncJavaScript("""
+                      const scroll=by('scroll')
+                      scroll.scrollTop=350
+                      const button=by('results').querySelector('.star:not(:disabled)')
+                      const id=button.dataset.star, before=items.get(id).favorite, count=buckets.get('stars').ids.size
+                      const anchor=scroll.scrollTop, top=by('tree').scrollTop
+                      const original=StudioUI.star
+                      let request
+                      StudioUI.star=key=>request=original(key)
+                      const start=performance.now()
+                      try{button.click()}finally{StudioUI.star=original}
+                      const immediate=button.getAttribute('aria-pressed')===String(!before)
+                      const click=performance.now()-start
+                      await request
+                      const saved=performance.now()-start
+                      const changed=items.get(id).favorite!==before && buckets.get('stars').ids.size===count+(before?-1:1)
+                      const delta=Math.max(Math.abs(scroll.scrollTop-anchor),Math.abs(by('tree').scrollTop-top))
+                      return {width:innerWidth,click,saved,immediate,changed,delta,sameNode:button.isConnected}
+                    """,arguments:[:],in:nil,contentWorld:.page)
+                    guard let sample=result as? [String:Any] else{throw LibraryProcess.Failure.badReply}
+                    samples.append(sample)
+                }
+                let timings=try await web.callAsyncJavaScript("""
+                  const timings={width:innerWidth}
+                  const measure=(key,fn)=>{
+                    const start=performance.now()
+                    fn()
+                    void by('results').offsetHeight
+                    timings[key]=performance.now()-start
+                  }
+                  measure('list',()=>hit('[data-mode=list]'))
+                  measure('grid',()=>hit('[data-mode=grid]'))
+                  const search=value=>{ by('search').value=value;by('search').dispatchEvent(new Event('input')) }
+                  const query=currentPage[0].name.slice(0,4)
+                  measure('search',()=>search(query))
+                  if(!matches.length)throw Error('search missed its own title')
+                  measure('clear',()=>search(''))
+                  measure('details',()=>{showDetails(currentPage[0].id);void by('detail').offsetHeight})
+                  by('detail').close()
+                  measure('stars',()=>activate('stars'))
+                  if(matches.length!==buckets.get('stars').ids.size)throw Error('favorites count mismatch')
+                  measure('all',()=>activate('all'))
+                  return timings
+                """,arguments:[:],in:nil,contentWorld:.page)
+                guard let timing=timings as? [String:Any] else{throw LibraryProcess.Failure.badReply}
+                browsing.append(timing)
+                try await wait("returned to the unfiltered page","currentPage.length===100 && !photoWaiting && !polling",nil,45)
+            }
+            try JSONSerialization.data(withJSONObject:browsing).write(to:dir.appendingPathComponent("browsing-performance.json"))
+            try JSONSerialization.data(withJSONObject:samples).write(to:dir.appendingPathComponent("favorite-performance.json"))
+            guard samples.allSatisfy({ ($0["immediate"] as? Bool)==true && ($0["changed"] as? Bool)==true &&
+                    ($0["sameNode"] as? Bool)==true && ($0["delta"] as? Double)==0 }) else {
+                throw LibraryProcess.Failure.badReply
+            }
+            mark("immediate favorite state without replacing cards or moving scroll position")
+            lib.shutdown();exit(0)
+        }
         host.panel("diskButton")
         try await wait("native source management","by('sourcesPanel').open")
         if FileManager.default.fileExists(atPath:dir.appendingPathComponent("native-sources").path) {
@@ -121,19 +186,43 @@ func verifyIntegrated(_ app:AppDelegate,model:AppModel,window:NSWindow) async {
                 try await act("findDrive('\(term)')")
                 try await wait("drive search \(term)","matches.length===1")
             }
-            try await act("hit('.hit[data-play]')")
+            try await act("hit('.card .more');hit('#detailsTags')")
+            try await wait("single-item tags from detail","by('itemTagsDialog').open && by('usedTagsArea').hidden")
+            try await act("by('itemTagText').value='自然，旅行,自然';hit('#addItemTag')")
+            try await wait("tag chips deduplicate","by('chosenItemTags').children.length===2")
+            try await capture("single-item-tags",surface:web)
+            try await act("hit('#saveItemTags')")
+            try await wait("single-item tags saved","!by('itemTagsDialog')&&by('facts').textContent.includes('自然、旅行')&&db.items[0].tags.length===2")
+            try await act("by('detail').close();hit('#tag');hit('#tagChoices input')")
+            try await wait("custom filter retains selection","matches.length===1&&view.tags.size===1&&by('tagChoices').querySelectorAll('input').length===2")
+            try await act("tagMenu(false);hit('.hit[data-play]')")
             try await verifyPlayer("enrolled source")
             try await act("hit('.hit[data-play]')")
             try await wait("second playback started","playerState==='playing'")
             let parking=root.appendingPathComponent("parked")
             try fm.moveItem(at:mount,to:parking)
             try await wait("source event stops only affected playback","!playerBusy()&&db.items.length===1&&db.items[0].places[0].status==='offline'&&buckets.get('stars').ids.size===1")
+            try await act("hit('[data-drive-alias]');by('driveAlias').value='资料盘'")
+            try await wait("offline alias explains local storage","by('driveHint').textContent.includes('本机')")
+            try await capture("offline-alias",surface:web)
+            try await act("hit('#driveSave')")
+            try await wait("offline alias queued","!by('driveProfile')&&driveBtn().textContent.includes('D01 · 资料盘')&&db.studio.disks[0].aliasPending&&driveRect()===beforeDrive")
+            try await act("document.querySelector('.card').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:320,clientY:240}));hit('[data-item-action=tags]')")
+            try await wait("offline item tags via context menu","by('itemTagsDialog').open&&by('chosenItemTags').children.length===2")
+            try await act("hit('#emptyItemTags');by('itemTagText').value='自定义';hit('#saveItemTags')")
+            try await wait("offline tags staged and obsolete filters cleared","!by('itemTagsDialog')&&view.tags.size===0&&db.items[0].tagsPending&&db.items[0].tags[0]==='自定义'")
             try fm.moveItem(at:parking,to:mount.deletingLastPathComponent().appendingPathComponent("Renamed"))
             try await wait("same disk at new mount, no autoplay","!playerBusy()&&db.items[0].places[0].status==='available'&&buckets.get('stars').ids.size===1&&db.items.length===1")
-            try await wait("stable disk code on remount","document.querySelector('[data-volume]').title.includes('Renamed') && by('title').textContent==='D01 · 影像库'")
+            try await wait("stable code with offline alias and tag after remount","driveBtn().title.includes('Renamed') && by('title').textContent==='D01 · 资料盘' && !db.studio.disks[0].aliasPending && !db.items[0].tagsPending && db.items[0].tags.join()==='自定义'")
             try await act("hit('.hit[data-play]')")
             try await verifyPlayer("new mount")
             try await wait("stable sidebar row after reattachment","driveRect()===beforeDrive")
+            window.setContentSize(NSSize(width:720,height:604))
+            try await wait("compact layout for alias edit","innerWidth<=720")
+            try await act("driveBtn().scrollIntoView({block:'center'});beforeDrive=driveRect();driveBtn().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))")
+            try await wait("sidebar right click opens alias without changing filter","by('driveProfile').open&&by('driveAlias').value==='资料盘'&&driveBtn().getAttribute('aria-current')==='page'")
+            try await act("by('driveAlias').value='长名称测试 · 旅行资料与项目影像归档';hit('#driveSave')")
+            try await wait("compact alias edit keeps sidebar stable","!by('driveProfile')&&driveBtn().textContent.includes('长名称测试')&&driveRect()===beforeDrive&&driveBtn().querySelector('.num').textContent==='1'")
             try await act("hit('#diskButton');hit('[data-pane=disks]')")
             try await wait("native volume actions","!document.querySelector('[data-device=offline]')&&!!document.querySelector('[data-device=again]')")
             try await capture("native-sources",surface:web)
